@@ -330,13 +330,6 @@ class ParameterPage(QWidget):
         self.canvas = MplCanvas(5.6, 4.4)
         self.canvas.mpl_connect("button_press_event", self._map_click)
         column.addWidget(self.canvas, 1)
-        legend = QLabel(
-            "Magenta: dynamic patterns    Slate: oscillation    "
-            "Amber: static patterns    Blue: stable"
-        )
-        legend.setObjectName("muted")
-        legend.setWordWrap(True)
-        column.addWidget(legend)
         diagnosis = QGridLayout()
         diagnosis.setContentsMargins(0, 4, 0, 0)
         diagnosis.setHorizontalSpacing(8)

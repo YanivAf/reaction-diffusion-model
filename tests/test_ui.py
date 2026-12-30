@@ -1,5 +1,5 @@
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QGroupBox
+from PySide6.QtWidgets import QGroupBox, QLabel
 
 from brusselator.parameters import Parameters
 from brusselator.ui.app import LabWindow
@@ -23,6 +23,20 @@ def test_map_uses_sharp_regime_boundaries(qtbot) -> None:
     page = window.parameter_page
     assert page._map_contour is not None
     assert not page._map_axes.images
+    window.close()
+
+
+def test_map_caption_legend_is_not_repeated_below_the_chart(qtbot) -> None:
+    window = LabWindow()
+    qtbot.addWidget(window)
+    window.show()
+    captions = [
+        label.text()
+        for label in window.parameter_page.findChildren(QLabel)
+        if "Magenta: dynamic patterns" in label.text()
+    ]
+    assert captions == []
+    assert window.parameter_page._map_axes.get_legend() is not None
     window.close()
 
 
