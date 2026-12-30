@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -38,6 +39,7 @@ class GridSimulation:
     fastest_step: str = ""
     stop_reason: str | None = None
     history: list[dict[str, float]] = field(default_factory=list)
+    lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     @classmethod
     def create(cls, parameters: Parameters) -> GridSimulation:
@@ -60,6 +62,10 @@ class GridSimulation:
     def step(self) -> None:
         if self.stop_reason:
             return
+        with self.lock:
+            self._step_locked()
+
+    def _step_locked(self) -> None:
         characteristic = min_time(
             self.parameters,
             self.previous_x_max,

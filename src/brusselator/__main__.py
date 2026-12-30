@@ -1,8 +1,10 @@
 """Launch the desktop lab."""
 
+from brusselator.ui.app import run
+
 
 def main() -> None:
-    raise SystemExit("The desktop lab is not wired yet. The scientific core is available as brusselator.diagnose.")
+    raise SystemExit(run())
 
 
 if __name__ == "__main__":
