@@ -6,6 +6,7 @@ import logging
 import os
 import sys
 import threading
+from importlib.resources import files
 
 os.environ.setdefault("QT_API", "PySide6")
 
@@ -16,6 +17,7 @@ from matplotlib.colors import to_hex
 from matplotlib.figure import Figure
 from matplotlib.patches import Patch
 from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal, Slot
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -1016,6 +1018,7 @@ class LabWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("Brusselator lab")
+        self.setWindowIcon(lab_icon())
         root = QWidget()
         layout = QVBoxLayout(root)
         layout.setContentsMargins(12, 10, 12, 12)
@@ -1138,12 +1141,19 @@ def configure_logging() -> None:
     logging.getLogger("matplotlib").setLevel(logging.WARNING)
 
 
+def lab_icon() -> QIcon:
+    return QIcon(str(files("brusselator.ui").joinpath("icon.png")))
+
+
 def run() -> int:
     configure_logging()
     LOGGER.info("starting Brusselator lab")
     app = QApplication.instance() or QApplication(sys.argv)
     app.setStyle("Fusion")
     app.setStyleSheet(LAB_STYLE)
+    icon = lab_icon()
+    app.setWindowIcon(icon)
     window = LabWindow()
+    window.setWindowIcon(icon)
     window.show()
     return app.exec()

@@ -6,6 +6,18 @@ from brusselator.parameters import Parameters
 from brusselator.ui.app import FIELD_CMAP, MAP_COLORS, LabWindow
 
 
+def test_window_icon_is_the_brusselator_pattern(qtbot) -> None:
+    window = LabWindow()
+    qtbot.addWidget(window)
+    window.show()
+    icon = window.windowIcon()
+    assert not icon.isNull()
+    pixmap = icon.pixmap(64, 64)
+    assert not pixmap.isNull()
+    assert pixmap.width() == 64
+    window.close()
+
+
 def test_trajectory_tab_accepts_parameters_and_opens_trajectory(qtbot) -> None:
     window = LabWindow()
     qtbot.addWidget(window)
