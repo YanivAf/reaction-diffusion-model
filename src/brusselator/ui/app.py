@@ -11,8 +11,9 @@ import threading
 os.environ.setdefault("QT_API", "PySide6")
 
 import numpy as np
-from matplotlib import rcParams
+from matplotlib import color_sequences, rcParams
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from matplotlib.colors import to_hex
 from matplotlib.figure import Figure
 from matplotlib.mathtext import math_to_image
 from matplotlib.patches import Patch
@@ -46,12 +47,17 @@ from brusselator.parameters import Parameters, apply_zero_source_rules
 from brusselator.simulation import GridSimulation, StepError
 from brusselator.trajectory import Trajectory
 
+OKABE_ITO = tuple(color_sequences["okabe_ito"])
+COLOR_BLACK = to_hex(OKABE_ITO[0])
+COLOR_GREEN = to_hex(OKABE_ITO[3])
+COLOR_BLUE = to_hex(OKABE_ITO[5])
+COLOR_VERMILLION = to_hex(OKABE_ITO[6])
 MAP_COLORS = {
-    "temporal_spatial": (0.753, 0.149, 0.827),
-    "temporal": (0.310, 0.275, 0.898),
-    "spatial": (0.918, 0.345, 0.047),
-    "stable": (0.020, 0.588, 0.412),
-    "invalid": (0.122, 0.161, 0.216),
+    "temporal_spatial": OKABE_ITO[6],
+    "temporal": OKABE_ITO[5],
+    "spatial": OKABE_ITO[1],
+    "stable": OKABE_ITO[3],
+    "invalid": OKABE_ITO[0],
 }
 MAP_LEGEND = (
     ("temporal_spatial", "Temporal and spatial instability"),
@@ -76,6 +82,7 @@ MAP_FILL_COLORS = (
     MAP_COLORS["temporal_spatial"],
 )
 FIELD_INTERPOLATION = "bilinear"
+FIELD_CMAP = "viridis"
 MATH_COLOR = "#1f2933"
 MATH_TEXT_STYLE = "font-family: 'STIX Two Text', 'Times New Roman', serif; font-size: 13px;"
 rcParams["mathtext.fontset"] = "stix"
@@ -83,8 +90,8 @@ LOGGER = logging.getLogger("brusselator.ui")
 
 LAB_STYLE = """
 QMainWindow, QWidget {
-    background: #f4efe6;
-    color: #1f2933;
+    background: #f4f4f4;
+    color: #222222;
     font-size: 13px;
 }
 QLabel#stageTitle {
@@ -92,23 +99,23 @@ QLabel#stageTitle {
     font-weight: 600;
 }
 QLabel#stageHint, QLabel#muted {
-    color: #6b5e52;
+    color: #5c5c5c;
 }
 QPushButton#stageChip {
     padding: 4px 10px;
     border-radius: 10px;
-    background: #eadfce;
-    color: #6b5e52;
+    background: #e6e6e6;
+    color: #444444;
     border: none;
 }
 QPushButton#stageChip[active="true"] {
-    background: #6d28d9;
-    color: #faf5ff;
+    background: #0072B2;
+    color: #ffffff;
     font-weight: 600;
 }
 QGroupBox {
-    background: #fffaf3;
-    border: 1px solid #e4d5c3;
+    background: #ffffff;
+    border: 1px solid #d0d0d0;
     border-radius: 8px;
     margin-top: 12px;
     padding: 10px 8px 8px 8px;
@@ -124,42 +131,42 @@ QGroupBox#mathSection {
 }
 QDoubleSpinBox, QSpinBox {
     background: #ffffff;
-    border: 1px solid #d8c7b4;
+    border: 1px solid #c8c8c8;
     border-radius: 4px;
     padding: 2px 6px;
     min-height: 22px;
 }
 QPushButton {
     background: #ffffff;
-    border: 1px solid #d8c7b4;
+    border: 1px solid #c8c8c8;
     border-radius: 6px;
     padding: 6px 12px;
     min-height: 24px;
 }
 QPushButton:hover {
-    background: #f3e8d8;
+    background: #eeeeee;
 }
 QPushButton#primaryButton {
-    background: #6d28d9;
-    color: #faf5ff;
-    border: 1px solid #6d28d9;
+    background: #0072B2;
+    color: #ffffff;
+    border: 1px solid #0072B2;
     font-weight: 600;
 }
 QPushButton#primaryButton:hover {
-    background: #7c3aed;
+    background: #005a8c;
 }
 QCheckBox {
     spacing: 8px;
 }
 QSplitter::handle {
-    background: #eadfce;
+    background: #e0e0e0;
 }
 """
 
 
 class MplCanvas(FigureCanvasQTAgg):
     def __init__(self, width: float = 5.0, height: float = 4.0) -> None:
-        self.figure = Figure(figsize=(width, height), layout="constrained", facecolor="#fffaf3")
+        self.figure = Figure(figsize=(width, height), layout="constrained", facecolor="#ffffff")
         super().__init__(self.figure)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMinimumSize(280, 240)
@@ -573,7 +580,7 @@ class ParameterPage(QWidget):
                 [parameters.B],
                 s=70,
                 facecolors="none",
-                edgecolors="#e11d48",
+                edgecolors=COLOR_BLACK,
                 linewidths=1.8,
                 zorder=3,
             )
@@ -648,12 +655,12 @@ class TrajectoryPage(QWidget):
             return
         if self._axes is None:
             self._axes = self.canvas.figure.add_subplot(111)
-            (self._path,) = self._axes.plot([], [], color="#7c3aed", linewidth=1.6)
+            (self._path,) = self._axes.plot([], [], color=COLOR_BLUE, linewidth=1.6)
             self._xss_line = self._axes.axvline(
-                self.trajectory.xss, color="#059669", linewidth=0.9
+                self.trajectory.xss, color=COLOR_GREEN, linewidth=0.9
             )
             self._yss_line = self._axes.axhline(
-                self.trajectory.yss, color="#e11d48", linewidth=0.9
+                self.trajectory.yss, color=COLOR_VERMILLION, linewidth=0.9
             )
             self._axes.set_xlabel("X")
             self._axes.set_ylabel("Y")
@@ -930,7 +937,7 @@ class MainPage(QWidget):
         self._image_x = self._axes_x.imshow(
             empty.T,
             origin="lower",
-            cmap="plasma",
+            cmap=FIELD_CMAP,
             interpolation=FIELD_INTERPOLATION,
             vmin=0.0,
             vmax=1.0,
@@ -938,7 +945,7 @@ class MainPage(QWidget):
         self._image_y = self._axes_y.imshow(
             empty.T,
             origin="lower",
-            cmap="plasma",
+            cmap=FIELD_CMAP,
             interpolation=FIELD_INTERPOLATION,
             vmin=0.0,
             vmax=1.0,
@@ -951,8 +958,8 @@ class MainPage(QWidget):
         self._axes_y.set_xlabel("i")
         self._axes_x.set_ylabel("j")
         self._axes_trace = self.trace_canvas.figure.add_subplot(111)
-        (self._trace_x,) = self._axes_trace.plot([], [], color="#059669", label="X")
-        (self._trace_y,) = self._axes_trace.plot([], [], color="#e11d48", label="Y")
+        (self._trace_x,) = self._axes_trace.plot([], [], color=COLOR_BLUE, label="X")
+        (self._trace_y,) = self._axes_trace.plot([], [], color=COLOR_VERMILLION, label="Y")
         self._axes_trace.set_xlabel("t")
         self._axes_trace.set_ylabel("probe")
         self._axes_trace.legend(loc="upper right", fontsize=8)

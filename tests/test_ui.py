@@ -1,8 +1,9 @@
+from matplotlib import color_sequences
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QGroupBox, QLabel
 
 from brusselator.parameters import Parameters
-from brusselator.ui.app import LabWindow
+from brusselator.ui.app import FIELD_CMAP, MAP_COLORS, LabWindow
 
 
 def test_trajectory_tab_accepts_parameters_and_opens_trajectory(qtbot) -> None:
@@ -13,6 +14,25 @@ def test_trajectory_tab_accepts_parameters_and_opens_trajectory(qtbot) -> None:
     qtbot.mouseClick(window.stage_buttons["trajectory"], Qt.MouseButton.LeftButton)
     assert window.stack.currentWidget() is window.trajectory_page
     window.trajectory_page.timer.stop()
+    window.close()
+
+
+def test_charts_use_standard_palettes(qtbot) -> None:
+    okabe_ito = color_sequences["okabe_ito"]
+    assert MAP_COLORS["temporal_spatial"] == okabe_ito[6]
+    assert MAP_COLORS["temporal"] == okabe_ito[5]
+    assert MAP_COLORS["spatial"] == okabe_ito[1]
+    assert MAP_COLORS["stable"] == okabe_ito[3]
+    assert FIELD_CMAP == "viridis"
+    window = LabWindow()
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.mouseClick(window.stage_buttons["grid"], Qt.MouseButton.LeftButton)
+    main = window.main_page
+    qtbot.waitUntil(lambda: main.simulation is not None, timeout=3000)
+    main.stop_worker()
+    assert main._image_x.get_cmap().name == "viridis"
+    assert main._image_y.get_cmap().name == "viridis"
     window.close()
 
 
