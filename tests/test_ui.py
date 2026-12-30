@@ -95,9 +95,12 @@ def test_diagnosis_is_split_into_sections(qtbot) -> None:
     assert {"Reactions & formulas", "Reactions && formulas"} & titles
     assert "Steady state" in titles
     assert "Jacobian" in titles
-    assert "X" in window.parameter_page.reactions_label.text()
-    assert "ss" in window.parameter_page.steady_label.text()
-    assert "xx" in window.parameter_page.jacobian_label.text()
+    assert any(r"\dfrac{\mathrm{d}X}{\mathrm{d}t}" in line for line in window.parameter_page.reactions_math)
+    assert any(r"X_{\mathrm{ss}}" in line for line in window.parameter_page.steady_math)
+    assert any("a_{xx}" in line for line in window.parameter_page.jacobian_math)
+    pixmap = window.parameter_page.reactions_panel.findChildren(QLabel)[0].pixmap()
+    assert pixmap is not None and not pixmap.isNull()
+    assert any(r"\lambda_{\mathrm{c}}" in line or r"B_{\mathrm{c}}" in line for line in window.parameter_page.stability_math)
     for box in window.parameter_page.findChildren(QGroupBox):
         if box.title() in {"Steady state", "Jacobian", "Reactions & formulas", "Reactions && formulas"}:
             bottom = box.mapTo(window, box.rect().bottomLeft()).y()
