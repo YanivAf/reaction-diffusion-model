@@ -29,6 +29,36 @@ def test_map_axes_stay_fixed_when_feeds_change(qtbot) -> None:
     window.close()
 
 
+def test_setup_controls_do_not_overlap(qtbot) -> None:
+    window = LabWindow()
+    qtbot.addWidget(window)
+    window.resize(1280, 840)
+    window.show()
+    qtbot.waitExposed(window)
+    page = window.parameter_page
+    seed_bottom = page.seed.mapTo(window, page.seed.rect().bottomLeft()).y()
+    previous_bottom = seed_bottom
+    for name in (
+        "kinetics",
+        "diffusion",
+        "torus",
+        "initialize",
+        "average_display",
+        "high_res",
+    ):
+        box = page.flags[name]
+        top = box.mapTo(window, box.rect().topLeft()).y()
+        bottom = box.mapTo(window, box.rect().bottomLeft()).y()
+        assert top >= previous_bottom
+        assert box.isVisible()
+        previous_bottom = bottom
+    high_res_bottom = page.flags["high_res"].mapTo(
+        window, page.flags["high_res"].rect().bottomLeft()
+    ).y()
+    assert high_res_bottom <= window.height()
+    window.close()
+
+
 def test_reset_restores_default_parameters(qtbot) -> None:
     window = LabWindow()
     qtbot.addWidget(window)

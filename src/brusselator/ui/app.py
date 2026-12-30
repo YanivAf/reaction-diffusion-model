@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QSpinBox,
     QSplitter,
@@ -246,9 +247,8 @@ class ParameterPage(QWidget):
 
     def _build_controls(self) -> QWidget:
         host = QWidget()
-        host.setMinimumWidth(320)
-        host.setMaximumWidth(400)
         column = QVBoxLayout(host)
+        column.setContentsMargins(0, 0, 8, 0)
         self.fields: dict[str, QDoubleSpinBox] = {}
         groups = (
             ("Feeds", (("A", self.parameters.A), ("B", self.parameters.B))),
@@ -277,12 +277,14 @@ class ParameterPage(QWidget):
                 form.addRow(name, spin)
             column.addWidget(box)
         setup = QGroupBox("Setup")
-        setup_form = QFormLayout(setup)
+        setup_column = QVBoxLayout(setup)
+        setup_form = QFormLayout()
         self.seed = QSpinBox()
         self.seed.setRange(0, 1_000_000)
         self.seed.setValue(self.parameters.seed)
         self.seed.valueChanged.connect(self._schedule_refresh)
         setup_form.addRow("Seed", self.seed)
+        setup_column.addLayout(setup_form)
         self.flags = {
             "kinetics": QCheckBox("Kinetics"),
             "diffusion": QCheckBox("Diffusion"),
@@ -294,7 +296,7 @@ class ParameterPage(QWidget):
         for name, box in self.flags.items():
             box.setChecked(bool(getattr(self.parameters, name)))
             box.toggled.connect(self._schedule_refresh)
-            setup_form.addRow(box)
+            setup_column.addWidget(box)
         column.addWidget(setup)
         buttons = QHBoxLayout()
         self.reset_button = QPushButton("Reset defaults")
@@ -310,7 +312,14 @@ class ParameterPage(QWidget):
         self.summary.setObjectName("muted")
         column.addWidget(self.summary)
         column.addStretch(1)
-        return host
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(host)
+        scroll.setMinimumWidth(340)
+        scroll.setMaximumWidth(440)
+        return scroll
 
     def _build_map(self) -> QWidget:
         host = QWidget()
