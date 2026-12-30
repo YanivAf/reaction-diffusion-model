@@ -4,15 +4,43 @@ Desktop lab for Claude Aflalo's Brusselator reaction-diffusion analysis, origina
 
 The original BASIC program no longer runs. This Python lab restores the same outcome: diagnose stability, watch the homogeneous trajectory, then run the spatial grid and save the state. The numerics keep the original sequential update and adaptive timestep so results stay comparable.
 
+## Prerequisites
+
+- [uv](https://docs.astral.sh/uv/getting-started/installation/)
+- A desktop session. The lab opens a PySide6 window.
+- On Linux, the Qt runtime libraries for the display server.
+
+Install uv on macOS or Linux:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+On macOS, Homebrew also works: `brew install uv`. On Windows:
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+Python 3.14 is pinned in `.python-version`. `uv sync` installs that interpreter if it is missing. The package requires Python 3.12 or newer.
+
+On Debian or Ubuntu, install the Qt libraries the window loads at startup:
+
+```bash
+sudo apt install libgl1 libegl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libfontconfig1
+```
+
+macOS and Windows wheels already include the Qt runtime.
+
 ## Setup
+
+From the repository root:
 
 ```bash
 uv sync
 uv run pytest
 uv run python -m brusselator
 ```
-
-Python 3.14 is pinned in `.python-version`. The package requires Python 3.12 or newer.
 
 ## Commands
 
