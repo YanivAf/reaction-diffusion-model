@@ -1,5 +1,6 @@
 from PySide6.QtCore import Qt
 
+from brusselator.parameters import Parameters
 from brusselator.ui.app import LabWindow
 
 
@@ -10,4 +11,67 @@ def test_accept_opens_trajectory_stage(qtbot) -> None:
     qtbot.mouseClick(window.parameter_page.accept_button, Qt.MouseButton.LeftButton)
     assert window.stack.currentWidget() is window.trajectory_page
     window.trajectory_page.timer.stop()
+    window.close()
+
+
+def test_reset_restores_default_parameters(qtbot) -> None:
+    window = LabWindow()
+    qtbot.addWidget(window)
+    window.show()
+    window.parameter_page.fields["A"].setValue(2.4)
+    window.parameter_page.fields["B"].setValue(3.0)
+    window.parameter_page.flags["high_res"].setChecked(True)
+    qtbot.mouseClick(window.parameter_page.reset_button, Qt.MouseButton.LeftButton)
+    defaults = Parameters()
+    assert window.parameter_page.fields["A"].value() == defaults.A
+    assert window.parameter_page.fields["B"].value() == defaults.B
+    assert window.parameter_page.flags["high_res"].isChecked() is defaults.high_res
+    window.close()
+
+
+def test_restart_resets_trajectory_and_grid(qtbot) -> None:
+    window = LabWindow()
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.mouseClick(window.parameter_page.accept_button, Qt.MouseButton.LeftButton)
+    page = window.trajectory_page
+    for _ in range(20):
+        page._tick()
+    assert page.trajectory is not None
+    assert page.trajectory.iteration > 0
+    qtbot.mouseClick(page.restart_button, Qt.MouseButton.LeftButton)
+    page.timer.stop()
+    assert page.trajectory.iteration == 0
+    qtbot.mouseClick(page.continue_button, Qt.MouseButton.LeftButton)
+    main = window.main_page
+    main.stop_worker()
+    assert main.simulation is not None
+    before = main.simulation.iteration
+    main.single_step()
+    assert main.simulation.iteration == before + 1
+    previous = main.simulation
+    previous_iteration = previous.iteration
+    previous_time = previous.time
+    main.restart()
+    main.stop_worker()
+    assert main.simulation is not previous
+    assert main.simulation.iteration < previous_iteration
+    assert main.simulation.time < previous_time
+    window.close()
+
+
+def test_back_returns_to_parameters(qtbot) -> None:
+    window = LabWindow()
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.mouseClick(window.parameter_page.accept_button, Qt.MouseButton.LeftButton)
+    window.trajectory_page.timer.stop()
+    qtbot.mouseClick(window.trajectory_page.back_button, Qt.MouseButton.LeftButton)
+    assert window.stack.currentWidget() is window.parameter_page
+    qtbot.mouseClick(window.parameter_page.accept_button, Qt.MouseButton.LeftButton)
+    window.trajectory_page.timer.stop()
+    qtbot.mouseClick(window.trajectory_page.continue_button, Qt.MouseButton.LeftButton)
+    window.main_page.stop_worker()
+    qtbot.mouseClick(window.main_page.back_button, Qt.MouseButton.LeftButton)
+    assert window.stack.currentWidget() is window.parameter_page
     window.close()

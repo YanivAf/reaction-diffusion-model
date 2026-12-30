@@ -6,7 +6,7 @@ The original BASIC lab for Dynamic Complex Systems Analysis no longer runs. The 
 
 ## Flow
 
-A person chooses A, B, rates, diffusion, and setup flags, then reads the A-B stability map and the diagnosis. If kinetics is on, they watch the homogeneous trajectory. They then run the 2D grid, inspect cells, and save the state.
+A person chooses A, B, rates, diffusion, and setup flags, then reads the A-B stability map and the diagnosis. Reset restores the default values. If kinetics is on, they watch the homogeneous trajectory and can restart it. They then run the 2D grid, inspect cells, restart the grid, save the state, or return to parameters.
 
 Default A=1.5, B=4.1, all rates 1, Dx=1, Dy=4, torus on. That default is temporally and spatially unstable, so the intended demo is oscillation plus pattern formation.
 

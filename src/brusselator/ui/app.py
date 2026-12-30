@@ -255,10 +255,15 @@ class ParameterPage(QWidget):
             box.toggled.connect(self._schedule_refresh)
             setup_form.addRow(box)
         column.addWidget(setup)
+        buttons = QHBoxLayout()
+        self.reset_button = QPushButton("Reset defaults")
+        self.reset_button.clicked.connect(self.reset_defaults)
         self.accept_button = QPushButton("Accept")
         self.accept_button.setObjectName("primaryButton")
         self.accept_button.clicked.connect(self._accept)
-        column.addWidget(self.accept_button)
+        buttons.addWidget(self.reset_button)
+        buttons.addWidget(self.accept_button)
+        column.addLayout(buttons)
         self.summary = QLabel()
         self.summary.setWordWrap(True)
         self.summary.setObjectName("muted")
@@ -286,6 +291,20 @@ class ParameterPage(QWidget):
         flags = {name: box.isChecked() for name, box in self.flags.items()}
         parameters = Parameters(**values, **flags, seed=int(self.seed.value()))
         return apply_zero_source_rules(parameters)
+
+    def reset_defaults(self) -> None:
+        defaults = Parameters()
+        widgets: list[QWidget] = [*self.fields.values(), self.seed, *self.flags.values()]
+        for widget in widgets:
+            widget.blockSignals(True)
+        for name, box in self.fields.items():
+            box.setValue(float(getattr(defaults, name)))
+        self.seed.setValue(defaults.seed)
+        for name, box in self.flags.items():
+            box.setChecked(bool(getattr(defaults, name)))
+        for widget in widgets:
+            widget.blockSignals(False)
+        self.refresh()
 
     def _schedule_refresh(self) -> None:
         self._refresh_timer.start(60)
@@ -370,6 +389,7 @@ class ParameterPage(QWidget):
 
 class TrajectoryPage(QWidget):
     finished = Signal(object)
+    back_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -380,18 +400,27 @@ class TrajectoryPage(QWidget):
         layout.addWidget(
             _stage_header(
                 "Homogeneous trajectory",
-                "Watch the well-mixed orbit. Click the plane to restart from a new point.",
+                "Watch the well-mixed orbit. Click the plane or use Restart to begin from a new point.",
             )
         )
         self.status = QLabel("Trajectory")
         self.canvas = MplCanvas(7.2, 5.2)
         self.canvas.mpl_connect("button_press_event", self._click)
+        buttons = QHBoxLayout()
+        self.back_button = QPushButton("Back to parameters")
+        self.restart_button = QPushButton("Restart")
         self.continue_button = QPushButton("Continue to grid")
         self.continue_button.setObjectName("primaryButton")
+        self.back_button.clicked.connect(self._back)
+        self.restart_button.clicked.connect(self.restart)
         self.continue_button.clicked.connect(self._continue)
+        buttons.addWidget(self.back_button)
+        buttons.addWidget(self.restart_button)
+        buttons.addStretch(1)
+        buttons.addWidget(self.continue_button)
         layout.addWidget(self.status)
         layout.addWidget(self.canvas, 1)
-        layout.addWidget(self.continue_button)
+        layout.addLayout(buttons)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
 
@@ -400,6 +429,11 @@ class TrajectoryPage(QWidget):
         self.status.setText("Homogeneous trajectory running.")
         self._draw()
         self.timer.start(20)
+
+    def restart(self) -> None:
+        if self.trajectory is None:
+            return
+        self.start(self.trajectory.parameters)
 
     def _tick(self) -> None:
         if self.trajectory is None:
@@ -452,8 +486,14 @@ class TrajectoryPage(QWidget):
         self.timer.stop()
         self.finished.emit(self.trajectory)
 
+    def _back(self) -> None:
+        self.timer.stop()
+        self.back_requested.emit()
+
 
 class MainPage(QWidget):
+    back_requested = Signal()
+
     def __init__(self) -> None:
         super().__init__()
         self.simulation: GridSimulation | None = None
@@ -473,7 +513,7 @@ class MainPage(QWidget):
         layout.addWidget(
             _stage_header(
                 "Spatial grid",
-                "X and Y fields share a smoothed display. Click a cell to inspect it.",
+                "X and Y fields share a smoothed display. Click a cell to inspect it. Restart begins a fresh grid.",
             )
         )
         self.status = QLabel("Grid")
@@ -486,15 +526,26 @@ class MainPage(QWidget):
         plots.setStretchFactor(0, 3)
         plots.setStretchFactor(1, 1)
         buttons = QHBoxLayout()
+        self.back_button = QPushButton("Back to parameters")
         self.pause_button = QPushButton("Pause")
         self.step_button = QPushButton("Step")
+        self.restart_button = QPushButton("Restart")
         self.save_button = QPushButton("Save")
         self.load_button = QPushButton("Load")
+        self.back_button.clicked.connect(self._back)
         self.pause_button.clicked.connect(self.toggle_pause)
         self.step_button.clicked.connect(self.single_step)
+        self.restart_button.clicked.connect(self.restart)
         self.save_button.clicked.connect(self.save)
         self.load_button.clicked.connect(self.load)
-        for button in (self.pause_button, self.step_button, self.save_button, self.load_button):
+        for button in (
+            self.back_button,
+            self.pause_button,
+            self.step_button,
+            self.restart_button,
+            self.save_button,
+            self.load_button,
+        ):
             buttons.addWidget(button)
         self.info = QLabel("Click a cell to inspect it.")
         self.info.setObjectName("muted")
@@ -505,13 +556,23 @@ class MainPage(QWidget):
         self._paused = True
 
     def start(self, parameters: Parameters, trajectory: Trajectory | None) -> None:
+        self._period = trajectory.period if trajectory is not None else 0.0
+        self._begin_simulation(parameters, run=True)
+
+    def restart(self) -> None:
+        if self.simulation is None:
+            return
+        self._begin_simulation(self.simulation.parameters, run=True)
+        self.info.setText("Grid restarted. Click a cell to inspect it.")
+
+    def _begin_simulation(self, parameters: Parameters, run: bool) -> None:
         self.stop_worker()
         self.simulation = GridSimulation.create(parameters)
-        period = trajectory.period if trajectory is not None else 0.0
-        self.simulation.maybe_stop(period)
-        self._paused = False
-        self.pause_button.setText("Pause")
-        self._start_worker()
+        self.simulation.maybe_stop(self._period)
+        self._paused = not run
+        self.pause_button.setText("Pause" if run else "Resume")
+        if run:
+            self._start_worker()
         self._draw()
 
     def _start_worker(self) -> None:
@@ -683,6 +744,12 @@ class MainPage(QWidget):
                 f"dt={self.simulation.dt:.3e}"
             )
 
+    def _back(self) -> None:
+        self.stop_worker()
+        self._paused = True
+        self.pause_button.setText("Resume")
+        self.back_requested.emit()
+
 
 class LabWindow(QMainWindow):
     def __init__(self) -> None:
@@ -713,6 +780,8 @@ class LabWindow(QMainWindow):
         self.setCentralWidget(root)
         self.parameter_page.accepted.connect(self._accepted)
         self.trajectory_page.finished.connect(self._trajectory_finished)
+        self.trajectory_page.back_requested.connect(self._show_parameters)
+        self.main_page.back_requested.connect(self._show_parameters)
         self.resize(1280, 840)
         self._parameters: Parameters | None = None
         self._set_stage("parameters")
@@ -722,6 +791,12 @@ class LabWindow(QMainWindow):
             chip.setProperty("active", "true" if key == name else "false")
             chip.style().unpolish(chip)
             chip.style().polish(chip)
+
+    def _show_parameters(self) -> None:
+        self.main_page.stop_worker()
+        self.trajectory_page.timer.stop()
+        self.stack.setCurrentWidget(self.parameter_page)
+        self._set_stage("parameters")
 
     def _accepted(self, parameters: Parameters) -> None:
         self._parameters = parameters
