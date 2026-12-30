@@ -14,6 +14,21 @@ def test_accept_opens_trajectory_stage(qtbot) -> None:
     window.close()
 
 
+def test_map_axes_stay_fixed_when_feeds_change(qtbot) -> None:
+    window = LabWindow()
+    qtbot.addWidget(window)
+    window.show()
+    page = window.parameter_page
+    xlim = page._map_axes.get_xlim()
+    ylim = page._map_axes.get_ylim()
+    page.fields["A"].setValue(1.8)
+    page.fields["B"].setValue(3.6)
+    page.refresh()
+    assert page._map_axes.get_xlim() == xlim
+    assert page._map_axes.get_ylim() == ylim
+    window.close()
+
+
 def test_reset_restores_default_parameters(qtbot) -> None:
     window = LabWindow()
     qtbot.addWidget(window)

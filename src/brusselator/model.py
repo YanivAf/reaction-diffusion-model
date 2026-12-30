@@ -193,14 +193,19 @@ def diagnose(parameters: Parameters) -> Diagnosis:
 
 
 def stability_map(
-    parameters: Parameters, samples: int = 99
+    parameters: Parameters,
+    samples: int = 99,
+    a_max: float | None = None,
+    b_max: float | None = None,
 ) -> tuple[list[float], list[float], list[list[str]]]:
     """Classify an A-B grid. Colors match the original four regimes."""
 
-    a_max = 0.1 * int(10 * parameters.A) * 2 if parameters.A > 0 else 1.0
-    b_max = 0.1 * int(10 * parameters.B) * 2 if parameters.B > 0 else 1.0
-    a_values = [a_max * k / 100 for k in range(1, samples + 1)]
-    b_values = [b_max * ell / 100 for ell in range(1, samples + 1)]
+    if a_max is None:
+        a_max = 0.1 * int(10 * parameters.A) * 2 if parameters.A > 0 else 1.0
+    if b_max is None:
+        b_max = 0.1 * int(10 * parameters.B) * 2 if parameters.B > 0 else 1.0
+    a_values = [a_max * (k + 0.5) / samples for k in range(samples)]
+    b_values = [b_max * (ell + 0.5) / samples for ell in range(samples)]
     cells: list[list[str]] = []
     for b in b_values:
         row: list[str] = []

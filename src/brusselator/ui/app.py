@@ -53,7 +53,9 @@ MAP_LEGEND = (
     ("spatial", "Spatial instability"),
     ("stable", "Stable"),
 )
-MAP_SAMPLES = 99
+MAP_SAMPLES = 200
+MAP_A_MAX = 4.0
+MAP_B_MAX = 10.0
 FIELD_INTERPOLATION = "bilinear"
 LOGGER = logging.getLogger("brusselator.ui")
 
@@ -221,6 +223,9 @@ class ParameterPage(QWidget):
         self._map_axes = None
         self._map_image = None
         self._map_marker = None
+        self._map_key: tuple[object, ...] | None = None
+        self._map_a_max = MAP_A_MAX
+        self._map_b_max = MAP_B_MAX
         layout = QVBoxLayout(self)
         layout.addWidget(
             _stage_header(
@@ -340,6 +345,9 @@ class ParameterPage(QWidget):
             box.setChecked(bool(getattr(defaults, name)))
         for widget in widgets:
             widget.blockSignals(False)
+        self._map_a_max = MAP_A_MAX
+        self._map_b_max = MAP_B_MAX
+        self._map_key = None
         self.refresh()
 
     def _schedule_refresh(self) -> None:
@@ -365,14 +373,42 @@ class ParameterPage(QWidget):
             self._map_image = None
             self._map_marker = None
             axes.set_title("A-B map unavailable")
+            self._map_key = None
             self.canvas.draw_idle()
             return
-        a_values, b_values, cells = stability_map(parameters, samples=MAP_SAMPLES)
+        expanded = False
+        if parameters.A > self._map_a_max:
+            self._map_a_max = parameters.A * 1.25
+            expanded = True
+        if parameters.B > self._map_b_max:
+            self._map_b_max = parameters.B * 1.25
+            expanded = True
+        map_key = (
+            parameters.k1,
+            parameters.k2,
+            parameters.k3,
+            parameters.k4,
+            parameters.Dx,
+            parameters.Dy,
+            parameters.diffusion,
+            self._map_a_max,
+            self._map_b_max,
+        )
+        if self._map_image is not None and self._map_key == map_key and not expanded:
+            self._map_marker.set_offsets([[parameters.A, parameters.B]])
+            self.canvas.draw_idle()
+            return
+        a_values, b_values, cells = stability_map(
+            parameters,
+            samples=MAP_SAMPLES,
+            a_max=self._map_a_max,
+            b_max=self._map_b_max,
+        )
         image = np.zeros((len(b_values), len(a_values), 3))
         for row, line in enumerate(cells):
             for col, kind in enumerate(line):
                 image[row, col] = MAP_COLORS[kind]
-        extent = [a_values[0], a_values[-1], b_values[0], b_values[-1]]
+        extent = [0.0, self._map_a_max, 0.0, self._map_b_max]
         if self._map_image is None:
             axes.clear()
             self._map_image = axes.imshow(
@@ -380,7 +416,7 @@ class ParameterPage(QWidget):
                 origin="lower",
                 extent=extent,
                 aspect="auto",
-                interpolation="nearest",
+                interpolation="bilinear",
             )
             self._map_marker = axes.scatter(
                 [parameters.A],
@@ -402,9 +438,10 @@ class ParameterPage(QWidget):
         else:
             self._map_image.set_data(image)
             self._map_image.set_extent(extent)
-            axes.set_xlim(extent[0], extent[1])
-            axes.set_ylim(extent[2], extent[3])
             self._map_marker.set_offsets([[parameters.A, parameters.B]])
+        axes.set_xlim(0.0, self._map_a_max)
+        axes.set_ylim(0.0, self._map_b_max)
+        self._map_key = map_key
         self.canvas.draw_idle()
 
     def _map_click(self, event) -> None:

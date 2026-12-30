@@ -88,3 +88,15 @@ def test_stability_map_marks_default_point_unstable() -> None:
     assert len(b_values) == 20
     assert len(cells) == 20
     assert any(kind != "stable" for row in cells for kind in row)
+
+
+def test_stability_map_covers_the_requested_window() -> None:
+    parameters = Parameters()
+    a_values, b_values, cells = stability_map(
+        parameters, samples=20, a_max=4.0, b_max=10.0
+    )
+    assert a_values[0] == pytest.approx(0.1)
+    assert a_values[-1] == pytest.approx(3.9)
+    assert b_values[0] == pytest.approx(0.25)
+    assert b_values[-1] == pytest.approx(9.75)
+    assert len(cells) == 20
