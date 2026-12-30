@@ -60,6 +60,22 @@ def test_restart_resets_trajectory_and_grid(qtbot) -> None:
     window.close()
 
 
+def test_pause_updates_without_waiting_for_redraw(qtbot) -> None:
+    window = LabWindow()
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.mouseClick(window.parameter_page.accept_button, Qt.MouseButton.LeftButton)
+    window.trajectory_page.timer.stop()
+    qtbot.mouseClick(window.trajectory_page.continue_button, Qt.MouseButton.LeftButton)
+    main = window.main_page
+    qtbot.waitUntil(lambda: main.simulation is not None and main.simulation.iteration > 0, timeout=3000)
+    qtbot.mouseClick(main.pause_button, Qt.MouseButton.LeftButton)
+    assert main._paused is True
+    assert main.pause_button.text() == "Resume"
+    main.stop_worker()
+    window.close()
+
+
 def test_back_returns_to_parameters(qtbot) -> None:
     window = LabWindow()
     qtbot.addWidget(window)

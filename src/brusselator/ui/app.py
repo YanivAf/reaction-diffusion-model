@@ -554,6 +554,10 @@ class MainPage(QWidget):
         layout.addLayout(buttons)
         layout.addWidget(self.info)
         self._paused = True
+        self._pending_resume = False
+        self._draw_timer = QTimer(self)
+        self._draw_timer.setSingleShot(True)
+        self._draw_timer.timeout.connect(self._draw)
 
     def start(self, parameters: Parameters, trajectory: Trajectory | None) -> None:
         self._period = trajectory.period if trajectory is not None else 0.0
@@ -566,6 +570,8 @@ class MainPage(QWidget):
         self.info.setText("Grid restarted. Click a cell to inspect it.")
 
     def _begin_simulation(self, parameters: Parameters, run: bool) -> None:
+        self._draw_timer.stop()
+        self._pending_resume = False
         self.stop_worker()
         self.simulation = GridSimulation.create(parameters)
         self.simulation.maybe_stop(self._period)
@@ -581,18 +587,44 @@ class MainPage(QWidget):
         self.worker.simulation = self.simulation
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.start_loop)
-        self.worker.stepped.connect(self._draw)
+        self.worker.stepped.connect(self._schedule_draw)
         self.worker.failed.connect(self._fail)
+        self.worker.finished.connect(self._worker_finished)
         self.thread.start()
 
-    def stop_worker(self) -> None:
+    def _worker_busy(self) -> bool:
+        return self.thread is not None and self.thread.isRunning()
+
+    def stop_worker(self, wait: bool = True) -> None:
         if self.worker is not None:
             self.worker.stop_loop()
-        if self.thread is not None:
-            self.thread.quit()
-            self.thread.wait(1000)
+        if self.thread is None:
+            return
+        if not wait:
+            return
+        self.thread.quit()
+        self.thread.wait(5000)
         self.thread = None
         self.worker = None
+
+    def _worker_finished(self) -> None:
+        sender = self.sender()
+        if sender is None or self.worker is None or sender is not self.worker:
+            return
+        thread = self.thread
+        self.thread = None
+        self.worker = None
+        if thread is not None:
+            thread.quit()
+            thread.wait(1000)
+        if self._pending_resume and self.simulation is not None and self.simulation.stop_reason is None:
+            self._pending_resume = False
+            self._paused = False
+            self.pause_button.setText("Pause")
+            self._start_worker()
+            return
+        self._pending_resume = False
+        self._draw()
 
     def toggle_pause(self) -> None:
         if self.simulation is None:
@@ -600,11 +632,20 @@ class MainPage(QWidget):
         if self._paused:
             self._paused = False
             self.pause_button.setText("Pause")
+            if self._worker_busy():
+                self._pending_resume = True
+                return
             self._start_worker()
         else:
             self._paused = True
+            self._pending_resume = False
             self.pause_button.setText("Resume")
-            self.stop_worker()
+            self._draw_timer.stop()
+            self.stop_worker(wait=False)
+
+    def _schedule_draw(self) -> None:
+        if not self._draw_timer.isActive():
+            self._draw_timer.start(50)
 
     def single_step(self) -> None:
         if self.simulation is None:
