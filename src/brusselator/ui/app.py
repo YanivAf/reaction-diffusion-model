@@ -42,11 +42,11 @@ from brusselator.simulation import GridSimulation, StepError
 from brusselator.trajectory import Trajectory
 
 MAP_COLORS = {
-    "temporal_spatial": (0.6, 0.0, 0.6),
-    "temporal": (0.45, 0.45, 0.45),
-    "spatial": (0.7, 0.7, 0.0),
-    "stable": (0.0, 0.0, 0.6),
-    "invalid": (0.0, 0.0, 0.0),
+    "temporal_spatial": (0.635, 0.110, 0.686),
+    "temporal": (0.392, 0.455, 0.545),
+    "spatial": (0.851, 0.467, 0.024),
+    "stable": (0.114, 0.306, 0.847),
+    "invalid": (0.067, 0.094, 0.153),
 }
 MAP_LEGEND = (
     ("temporal_spatial", "Temporal and spatial instability"),
@@ -62,8 +62,8 @@ LOGGER = logging.getLogger("brusselator.ui")
 
 LAB_STYLE = """
 QMainWindow, QWidget {
-    background: #f3efe6;
-    color: #1d2430;
+    background: #eef2f6;
+    color: #1b2430;
     font-size: 13px;
 }
 QLabel#stageTitle {
@@ -71,23 +71,23 @@ QLabel#stageTitle {
     font-weight: 600;
 }
 QLabel#stageHint, QLabel#muted {
-    color: #5b6270;
+    color: #5c6b7a;
 }
 QPushButton#stageChip {
     padding: 4px 10px;
     border-radius: 10px;
-    background: #e4ddd0;
-    color: #5b6270;
+    background: #d9e2ec;
+    color: #5c6b7a;
     border: none;
 }
 QPushButton#stageChip[active="true"] {
-    background: #2f4d6f;
-    color: #f7f4ee;
+    background: #0f766e;
+    color: #f8fafc;
     font-weight: 600;
 }
 QGroupBox {
-    background: #fbf8f2;
-    border: 1px solid #d8d0c2;
+    background: #f8fafc;
+    border: 1px solid #d0d7e2;
     border-radius: 8px;
     margin-top: 12px;
     padding: 10px 8px 8px 8px;
@@ -100,42 +100,42 @@ QGroupBox::title {
 }
 QDoubleSpinBox, QSpinBox {
     background: #ffffff;
-    border: 1px solid #cfc6b8;
+    border: 1px solid #c5d0dc;
     border-radius: 4px;
     padding: 2px 6px;
     min-height: 22px;
 }
 QPushButton {
     background: #ffffff;
-    border: 1px solid #c4bbae;
+    border: 1px solid #c5d0dc;
     border-radius: 6px;
     padding: 6px 12px;
     min-height: 24px;
 }
 QPushButton:hover {
-    background: #efe8db;
+    background: #e6eef5;
 }
 QPushButton#primaryButton {
-    background: #2f4d6f;
-    color: #f7f4ee;
-    border: 1px solid #2f4d6f;
+    background: #0f766e;
+    color: #f8fafc;
+    border: 1px solid #0f766e;
     font-weight: 600;
 }
 QPushButton#primaryButton:hover {
-    background: #3b5f86;
+    background: #0d9488;
 }
 QCheckBox {
     spacing: 8px;
 }
 QSplitter::handle {
-    background: #e4ddd0;
+    background: #d9e2ec;
 }
 """
 
 
 class MplCanvas(FigureCanvasQTAgg):
     def __init__(self, width: float = 5.0, height: float = 4.0) -> None:
-        self.figure = Figure(figsize=(width, height), layout="constrained", facecolor="#fbf8f2")
+        self.figure = Figure(figsize=(width, height), layout="constrained", facecolor="#f8fafc")
         super().__init__(self.figure)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMinimumSize(280, 240)
@@ -344,8 +344,8 @@ class ParameterPage(QWidget):
         self.canvas.mpl_connect("button_press_event", self._map_click)
         column.addWidget(self.canvas, 1)
         legend = QLabel(
-            "Purple: dynamic patterns    Gray: oscillation    "
-            "Gold: static patterns    Blue: stable"
+            "Magenta: dynamic patterns    Slate: oscillation    "
+            "Amber: static patterns    Blue: stable"
         )
         legend.setObjectName("muted")
         legend.setWordWrap(True)
@@ -494,7 +494,7 @@ class ParameterPage(QWidget):
                 [parameters.B],
                 s=70,
                 facecolors="none",
-                edgecolors="#c0392b",
+                edgecolors="#e11d48",
                 linewidths=1.8,
                 zorder=3,
             )
@@ -579,12 +579,12 @@ class TrajectoryPage(QWidget):
             return
         if self._axes is None:
             self._axes = self.canvas.figure.add_subplot(111)
-            (self._path,) = self._axes.plot([], [], color="#6b2d7b", linewidth=1.6)
+            (self._path,) = self._axes.plot([], [], color="#7c3aed", linewidth=1.6)
             self._xss_line = self._axes.axvline(
-                self.trajectory.xss, color="#2e7d4f", linewidth=0.9
+                self.trajectory.xss, color="#0f766e", linewidth=0.9
             )
             self._yss_line = self._axes.axhline(
-                self.trajectory.yss, color="#b03a2e", linewidth=0.9
+                self.trajectory.yss, color="#dc2626", linewidth=0.9
             )
             self._axes.set_xlabel("X")
             self._axes.set_ylabel("Y")
@@ -861,7 +861,7 @@ class MainPage(QWidget):
         self._image_x = self._axes_x.imshow(
             empty.T,
             origin="lower",
-            cmap="cividis",
+            cmap="viridis",
             interpolation=FIELD_INTERPOLATION,
             vmin=0.0,
             vmax=1.0,
@@ -869,7 +869,7 @@ class MainPage(QWidget):
         self._image_y = self._axes_y.imshow(
             empty.T,
             origin="lower",
-            cmap="cividis",
+            cmap="viridis",
             interpolation=FIELD_INTERPOLATION,
             vmin=0.0,
             vmax=1.0,
@@ -882,8 +882,8 @@ class MainPage(QWidget):
         self._axes_y.set_xlabel("i")
         self._axes_x.set_ylabel("j")
         self._axes_trace = self.trace_canvas.figure.add_subplot(111)
-        (self._trace_x,) = self._axes_trace.plot([], [], color="#2e7d4f", label="X")
-        (self._trace_y,) = self._axes_trace.plot([], [], color="#b03a2e", label="Y")
+        (self._trace_x,) = self._axes_trace.plot([], [], color="#0f766e", label="X")
+        (self._trace_y,) = self._axes_trace.plot([], [], color="#dc2626", label="Y")
         self._axes_trace.set_xlabel("t")
         self._axes_trace.set_ylabel("probe")
         self._axes_trace.legend(loc="upper right", fontsize=8)
