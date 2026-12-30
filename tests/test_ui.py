@@ -1,4 +1,5 @@
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QGroupBox
 
 from brusselator.parameters import Parameters
 from brusselator.ui.app import LabWindow
@@ -57,6 +58,20 @@ def test_setup_controls_do_not_overlap(qtbot) -> None:
         window, page.flags["high_res"].rect().bottomLeft()
     ).y()
     assert high_res_bottom <= window.height()
+    window.close()
+
+
+def test_diagnosis_is_split_into_sections(qtbot) -> None:
+    window = LabWindow()
+    qtbot.addWidget(window)
+    window.show()
+    titles = {box.title() for box in window.parameter_page.findChildren(QGroupBox)}
+    assert {"Reactions & formulas", "Reactions && formulas"} & titles
+    assert "Steady state" in titles
+    assert "Jacobian" in titles
+    assert "X" in window.parameter_page.reactions_label.text()
+    assert "ss" in window.parameter_page.steady_label.text()
+    assert "xx" in window.parameter_page.jacobian_label.text()
     window.close()
 
 

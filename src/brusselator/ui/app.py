@@ -36,7 +36,7 @@ from PySide6.QtWidgets import (
 )
 
 from brusselator.io import SnapshotError, load_snapshot, save_snapshot
-from brusselator.model import ParameterError, diagnose, stability_map
+from brusselator.model import Diagnosis, ParameterError, diagnose, stability_map
 from brusselator.parameters import Parameters, apply_zero_source_rules
 from brusselator.simulation import GridSimulation, StepError
 from brusselator.trajectory import Trajectory
@@ -300,10 +300,33 @@ class ParameterPage(QWidget):
         self.reset_button = QPushButton("Reset defaults")
         self.reset_button.clicked.connect(self.reset_defaults)
         column.addWidget(self.reset_button)
-        self.summary = QLabel()
-        self.summary.setWordWrap(True)
-        self.summary.setObjectName("muted")
-        column.addWidget(self.summary)
+        reactions = QGroupBox("Reactions && formulas")
+        reactions_layout = QVBoxLayout(reactions)
+        self.reactions_label = QLabel()
+        self.reactions_label.setWordWrap(True)
+        self.reactions_label.setTextFormat(Qt.TextFormat.RichText)
+        reactions_layout.addWidget(self.reactions_label)
+        column.addWidget(reactions)
+        steady = QGroupBox("Steady state")
+        steady_layout = QVBoxLayout(steady)
+        self.steady_label = QLabel()
+        self.steady_label.setWordWrap(True)
+        self.steady_label.setTextFormat(Qt.TextFormat.RichText)
+        steady_layout.addWidget(self.steady_label)
+        column.addWidget(steady)
+        jacobian_box = QGroupBox("Jacobian")
+        jacobian_layout = QVBoxLayout(jacobian_box)
+        self.jacobian_label = QLabel()
+        self.jacobian_label.setWordWrap(True)
+        self.jacobian_label.setTextFormat(Qt.TextFormat.RichText)
+        jacobian_layout.addWidget(self.jacobian_label)
+        column.addWidget(jacobian_box)
+        stability = QGroupBox("Stability")
+        stability_layout = QVBoxLayout(stability)
+        self.stability_label = QLabel()
+        self.stability_label.setWordWrap(True)
+        stability_layout.addWidget(self.stability_label)
+        column.addWidget(stability)
         column.addStretch(1)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -360,11 +383,57 @@ class ParameterPage(QWidget):
         self.parameters = parameters
         try:
             diagnosis = diagnose(parameters)
-            self.summary.setText("\n".join(diagnosis.summary_lines))
+            self._show_diagnosis(parameters, diagnosis)
         except ParameterError as exc:
-            self.summary.setText(str(exc))
+            self.reactions_label.setText(str(exc))
+            self.steady_label.setText("")
+            self.jacobian_label.setText("")
+            self.stability_label.setText("")
             return
         self._draw_map(parameters)
+
+    def _show_diagnosis(self, parameters: Parameters, diagnosis: Diagnosis) -> None:
+        if not parameters.kinetics:
+            self.reactions_label.setText("No reaction occurring.")
+            self.steady_label.setText("Diffusion only; no kinetic steady state.")
+            self.jacobian_label.setText("Unavailable while kinetics is off.")
+            self.stability_label.setText(diagnosis.regime)
+            return
+        self.reactions_label.setText(
+            "<p style='margin:0 0 6px 0'><b>A → X</b>"
+            f"&nbsp;&nbsp;k<sub>1</sub>={parameters.k1:g}</p>"
+            "<p style='margin:0 0 6px 0'><b>X + B → Y + W</b>"
+            f"&nbsp;&nbsp;k<sub>2</sub>={parameters.k2:g}</p>"
+            "<p style='margin:0 0 6px 0'><b>2X + Y → 3X</b>"
+            f"&nbsp;&nbsp;k<sub>3</sub>={parameters.k3:g}</p>"
+            "<p style='margin:0 0 8px 0'><b>X → W</b>"
+            f"&nbsp;&nbsp;k<sub>4</sub>={parameters.k4:g}</p>"
+            "<p style='margin:0 0 4px 0'>dX/dt = k<sub>1</sub>A − k<sub>2</sub>BX"
+            " + k<sub>3</sub>X<sup>2</sup>Y − k<sub>4</sub>X</p>"
+            "<p style='margin:0'>dY/dt = k<sub>2</sub>BX − k<sub>3</sub>X<sup>2</sup>Y</p>"
+        )
+        self.steady_label.setText(
+            f"<p style='margin:0 0 4px 0'>X<sub>ss</sub> = {diagnosis.xss:.6g}</p>"
+            f"<p style='margin:0'>Y<sub>ss</sub> = {diagnosis.yss:.6g}</p>"
+        )
+        self.jacobian_label.setText(
+            "<p style='margin:0 0 4px 0'>"
+            f"a<sub>xx</sub>={diagnosis.axx:.6g}&nbsp;&nbsp;"
+            f"a<sub>xy</sub>={diagnosis.axy:.6g}</p>"
+            "<p style='margin:0 0 4px 0'>"
+            f"a<sub>yx</sub>={diagnosis.ayx:.6g}&nbsp;&nbsp;"
+            f"a<sub>yy</sub>={diagnosis.ayy:.6g}</p>"
+            f"<p style='margin:0'>trace={diagnosis.trace:.6g}&nbsp;&nbsp;"
+            f"det={diagnosis.determinant:.6g}</p>"
+        )
+        lines = [diagnosis.regime]
+        if diagnosis.critical_b_temporal is not None:
+            lines.append(f"Critical B temporal = {diagnosis.critical_b_temporal:.6g}")
+        if diagnosis.critical_b_spatial is not None:
+            lines.append(f"Critical B spatial = {diagnosis.critical_b_spatial:.6g}")
+        if diagnosis.critical_wavelength is not None:
+            lines.append(f"Critical wavelength = {diagnosis.critical_wavelength:.6g}")
+        self.stability_label.setText("\n".join(lines))
 
     def _draw_map(self, parameters: Parameters) -> None:
         if self._map_axes is None:
