@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
+import threading
 
 os.environ.setdefault("QT_API", "PySide6")
 
@@ -53,6 +55,8 @@ MAP_LEGEND = (
 )
 MAP_SAMPLES = 99
 FIELD_INTERPOLATION = "bilinear"
+LOGGER = logging.getLogger("brusselator.ui")
+
 LAB_STYLE = """
 QMainWindow, QWidget {
     background: #f3efe6;
@@ -145,19 +149,51 @@ class GridWorker(QObject):
 
     @Slot()
     def start_loop(self) -> None:
+        simulation = self.simulation
+        LOGGER.info(
+            "worker loop start thread=%s sim=%s iteration=%s running_flag=%s",
+            threading.get_ident(),
+            id(simulation) if simulation is not None else None,
+            None if simulation is None else simulation.iteration,
+            self._running,
+        )
         self._running = True
+        steps = 0
         while self._running and self.simulation is not None and self.simulation.stop_reason is None:
             try:
                 self.simulation.step()
                 self.simulation.maybe_stop()
             except (StepError, ParameterError) as exc:
+                LOGGER.exception("worker step failed")
                 self.failed.emit(str(exc))
                 break
+            steps += 1
+            if steps == 1 or steps % 25 == 0:
+                LOGGER.debug(
+                    "worker stepped count=%s iteration=%s time=%.4f",
+                    steps,
+                    self.simulation.iteration,
+                    self.simulation.time,
+                )
             self.stepped.emit()
             QThread.msleep(10)
+        LOGGER.info(
+            "worker loop end thread=%s steps=%s running_flag=%s iteration=%s stop=%s",
+            threading.get_ident(),
+            steps,
+            self._running,
+            None if self.simulation is None else self.simulation.iteration,
+            None if self.simulation is None else self.simulation.stop_reason,
+        )
         self.finished.emit()
 
     def stop_loop(self) -> None:
+        LOGGER.info(
+            "worker stop requested thread=%s running_flag=%s iteration=%s",
+            threading.get_ident(),
+            self._running,
+            None if self.simulation is None else self.simulation.iteration,
+        )
         self._running = False
 
 
@@ -566,10 +602,27 @@ class MainPage(QWidget):
     def restart(self) -> None:
         if self.simulation is None:
             return
+        LOGGER.info(
+            "grid restart requested iteration=%s time=%.4f %s",
+            self.simulation.iteration,
+            self.simulation.time,
+            self._worker_state(),
+        )
         self._begin_simulation(self.simulation.parameters, run=True)
         self.info.setText("Grid restarted. Click a cell to inspect it.")
 
+    def _worker_state(self) -> str:
+        thread_running = None if self.thread is None else self.thread.isRunning()
+        worker_flag = None if self.worker is None else self.worker._running
+        iteration = None if self.simulation is None else self.simulation.iteration
+        return (
+            f"paused={self._paused} pending_resume={self._pending_resume} "
+            f"thread_running={thread_running} worker_flag={worker_flag} "
+            f"iteration={iteration} ui_thread={threading.get_ident()}"
+        )
+
     def _begin_simulation(self, parameters: Parameters, run: bool) -> None:
+        LOGGER.info("begin simulation run=%s %s", run, self._worker_state())
         self._draw_timer.stop()
         self._pending_resume = False
         self.stop_worker()
@@ -580,8 +633,11 @@ class MainPage(QWidget):
         if run:
             self._start_worker()
         self._draw()
+        LOGGER.info("begin simulation ready %s", self._worker_state())
 
     def _start_worker(self) -> None:
+        if self.thread is not None or self.worker is not None:
+            LOGGER.warning("start worker while previous worker still referenced %s", self._worker_state())
         self.thread = QThread(self)
         self.worker = GridWorker()
         self.worker.simulation = self.simulation
@@ -590,33 +646,54 @@ class MainPage(QWidget):
         self.worker.stepped.connect(self._schedule_draw)
         self.worker.failed.connect(self._fail)
         self.worker.finished.connect(self._worker_finished)
+        LOGGER.info("start worker sim=%s %s", id(self.simulation), self._worker_state())
         self.thread.start()
 
     def _worker_busy(self) -> bool:
         return self.thread is not None and self.thread.isRunning()
 
     def stop_worker(self, wait: bool = True) -> None:
+        LOGGER.info("stop worker wait=%s %s", wait, self._worker_state())
         if self.worker is not None:
             self.worker.stop_loop()
+        elif self.thread is not None:
+            LOGGER.warning("stop worker found a thread without a worker %s", self._worker_state())
         if self.thread is None:
+            LOGGER.info("stop worker had no thread %s", self._worker_state())
             return
         if not wait:
+            LOGGER.info("stop worker left thread running until finished %s", self._worker_state())
             return
         self.thread.quit()
-        self.thread.wait(5000)
+        stopped = self.thread.wait(5000)
+        LOGGER.info(
+            "stop worker join stopped=%s thread_running=%s iteration=%s",
+            stopped,
+            self.thread.isRunning(),
+            None if self.simulation is None else self.simulation.iteration,
+        )
+        if not stopped:
+            LOGGER.error("stop worker timed out after 5000 ms %s", self._worker_state())
         self.thread = None
         self.worker = None
 
     def _worker_finished(self) -> None:
         sender = self.sender()
+        LOGGER.info(
+            "worker finished sender_is_current=%s %s",
+            sender is self.worker,
+            self._worker_state(),
+        )
         if sender is None or self.worker is None or sender is not self.worker:
+            LOGGER.warning("ignored finished signal from a stale worker")
             return
         thread = self.thread
         self.thread = None
         self.worker = None
         if thread is not None:
             thread.quit()
-            thread.wait(1000)
+            stopped = thread.wait(1000)
+            LOGGER.info("worker finished join stopped=%s", stopped)
         if self._pending_resume and self.simulation is not None and self.simulation.stop_reason is None:
             self._pending_resume = False
             self._paused = False
@@ -629,11 +706,13 @@ class MainPage(QWidget):
     def toggle_pause(self) -> None:
         if self.simulation is None:
             return
+        LOGGER.info("pause toggle %s", self._worker_state())
         if self._paused:
             self._paused = False
             self.pause_button.setText("Pause")
             if self._worker_busy():
                 self._pending_resume = True
+                LOGGER.info("resume deferred until worker finishes %s", self._worker_state())
                 return
             self._start_worker()
         else:
@@ -642,6 +721,7 @@ class MainPage(QWidget):
             self.pause_button.setText("Resume")
             self._draw_timer.stop()
             self.stop_worker(wait=False)
+        LOGGER.info("pause toggle done %s", self._worker_state())
 
     def _schedule_draw(self) -> None:
         if not self._draw_timer.isActive():
@@ -650,15 +730,23 @@ class MainPage(QWidget):
     def single_step(self) -> None:
         if self.simulation is None:
             return
+        LOGGER.info("single step requested %s", self._worker_state())
         self.stop_worker()
         self._paused = True
         self.pause_button.setText("Resume")
+        before = self.simulation.iteration
         try:
             self.simulation.step()
             self.simulation.maybe_stop()
         except (StepError, ParameterError) as exc:
             self._fail(str(exc))
             return
+        LOGGER.info(
+            "single step done before=%s after=%s %s",
+            before,
+            self.simulation.iteration,
+            self._worker_state(),
+        )
         self._draw()
 
     def save(self) -> None:
@@ -862,7 +950,20 @@ class LabWindow(QMainWindow):
         super().closeEvent(event)
 
 
+def configure_logging() -> None:
+    level_name = os.environ.get("BRUSSELATOR_LOG", "INFO").upper()
+    level = getattr(logging, level_name, logging.INFO)
+    logging.basicConfig(
+        level=level,
+        format="%(asctime)s %(levelname)s %(threadName)s %(name)s: %(message)s",
+    )
+    LOGGER.setLevel(level)
+    logging.getLogger("matplotlib").setLevel(logging.WARNING)
+
+
 def run() -> int:
+    configure_logging()
+    LOGGER.info("starting Brusselator lab")
     app = QApplication.instance() or QApplication(sys.argv)
     app.setStyle("Fusion")
     app.setStyleSheet(LAB_STYLE)
