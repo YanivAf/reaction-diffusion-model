@@ -4,7 +4,7 @@ import pytest
 from brusselator.diffusion import apply_diffusion_at_cell, neighbor_index
 from brusselator.grid import initialize_fields
 from brusselator.io import SnapshotError, load_snapshot, save_snapshot
-from brusselator.model import diagnose
+from brusselator.model import ParameterError, diagnose
 from brusselator.parameters import Parameters
 from brusselator.simulation import GridSimulation, StepError
 from brusselator.timestep import min_time
@@ -192,6 +192,21 @@ def test_snapshot_round_trip_and_malformed_file(tmp_path) -> None:
     bad.write_text("{not json", encoding="utf-8")
     with pytest.raises(SnapshotError):
         load_snapshot(bad)
+
+
+def test_set_cell_concentration_changes_one_species_and_updates_maxima() -> None:
+    sim = GridSimulation.create(Parameters(seed=1))
+    i, j = 3, 4
+    before_y = float(sim.y[i, j])
+    sim.set_cell_concentration(i, j, "x", 9.5)
+    assert sim.x[i, j] == pytest.approx(9.5)
+    assert sim.y[i, j] == pytest.approx(before_y)
+    assert sim.previous_x_max == pytest.approx(float(sim.x.max()))
+    sim.set_cell_concentration(i, j, "y", 8.25)
+    assert sim.y[i, j] == pytest.approx(8.25)
+    assert sim.previous_y_max == pytest.approx(float(sim.y.max()))
+    with pytest.raises(ParameterError):
+        sim.set_cell_concentration(i, j, "x", -0.1)
 
 
 def test_diffusion_only_run_moves_toward_grid_mean() -> None:

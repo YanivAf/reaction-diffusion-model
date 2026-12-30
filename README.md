@@ -88,7 +88,7 @@ Defaults: A=1.5, B=4.1, all rates 1, Dx=1, Dy=4, torus on. That point is tempora
 
 Zero A, B, or any rate switches the lab to diffusion only. Kinetics and diffusion both off is rejected.
 
-On the grid stage the person can pause, step, restart, inspect a cell, save a JSON snapshot, or load one. Reset restores the default parameters.
+On the grid stage the person can pause, step, restart, inspect a cell, save a JSON snapshot, or load one. Clicking a cell on the X heatmap edits that cell's X concentration. Clicking a cell on the Y heatmap edits that cell's Y concentration. Reset restores the default parameters.
 
 ## Architecture
 
@@ -127,7 +127,7 @@ The window has three stages:
 
 1. **Parameters.** Feeds, rates, diffusion, and setup on the left. The A-B map and four diagnosis cards on the right: reactions and formulas, steady state, Jacobian, and stability. Map axes stay at A 0-4 and B 0-10 unless a feed goes past that window. Clicking the map sets A and B.
 2. **Trajectory.** Well-mixed X-Y orbit. Click the plane to restart from a new point.
-3. **Grid.** X and Y heatmaps, a probe-versus-time trace, pause, step, restart, save, and load. The grid runs on a worker thread so the window stays responsive.
+3. **Grid.** X and Y heatmaps, a probe-versus-time trace, pause, step, restart, save, and load. Clicking a cell on X or Y opens an editor for that species at the clicked cell. The grid runs on a worker thread so the window stays responsive.
 
 `__main__.py` and the `brusselator` console script both call `ui.app.run()`.
 
@@ -168,9 +168,9 @@ Save writes parameters, time, iteration, `dt`, and the X and Y fields as JSON. L
 
 `tests/test_model.py` pins steady state, Jacobian, default instability, critical B, the zero-source rule, and map coverage.
 
-`tests/test_numerics.py` pins torus indexing, sequential diffusion, snapshot restore, retry cap, kinetics from pre-diffusion values, trajectory period and steady-state stop, seeded grid init, snapshot round-trip, and diffusion toward the grid mean.
+`tests/test_numerics.py` pins torus indexing, sequential diffusion, snapshot restore, retry cap, kinetics from pre-diffusion values, trajectory period and steady-state stop, seeded grid init, snapshot round-trip, cell concentration edits, and diffusion toward the grid mean.
 
-`tests/test_ui.py` pins the process icon, tab navigation, standard chart colors, sharp map boundaries, fixed map axes, setup visibility, diagnosis cards, reset, restart, pause, and return to parameters.
+`tests/test_ui.py` pins the process icon, tab navigation, standard chart colors, sharp map boundaries, fixed map axes, setup visibility, diagnosis cards, reset, restart, pause, grid concentration editing, and return to parameters.
 
 The repository has no coverage gate.
 

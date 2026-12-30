@@ -163,6 +163,34 @@ class GridSimulation:
         mid = self.x.shape[0] // 2
         return float(self.x[mid, mid]), float(self.y[mid, mid])
 
+    def cell_concentrations(self, i: int, j: int) -> tuple[float, float]:
+        with self.lock:
+            self._check_cell(i, j)
+            return float(self.x[i, j]), float(self.y[i, j])
+
+    def set_cell_concentration(self, i: int, j: int, species: str, value: float) -> None:
+        if value < 0:
+            raise ParameterError("Concentration cannot be negative")
+        if species not in {"x", "y"}:
+            raise ParameterError("Species must be X or Y")
+        with self.lock:
+            self._check_cell(i, j)
+            if species == "x":
+                self.x[i, j] = value
+            else:
+                self.y[i, j] = value
+            stats = field_stats(self.x, self.y)
+            self.previous_x_max = stats["x_max"]
+            self.previous_y_max = stats["y_max"]
+            gx, gy = max_neighbor_gradients(self.x, self.y, self.parameters.torus)
+            self.old_gx_max = gx if gx != 0 else self.old_gx_max
+            self.old_gy_max = gy if gy != 0 else self.old_gy_max
+
+    def _check_cell(self, i: int, j: int) -> None:
+        n_i, n_j = self.x.shape
+        if not (0 <= i < n_i and 0 <= j < n_j):
+            raise ParameterError("Cell is outside the grid")
+
     def maybe_stop(self, period: float = 0.0) -> None:
         diagnosis_tmax = 40.0
         if self.parameters.kinetics:

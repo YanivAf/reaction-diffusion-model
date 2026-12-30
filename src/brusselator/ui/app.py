@@ -690,7 +690,7 @@ class MainPage(QWidget):
         layout.addWidget(
             _stage_header(
                 "Spatial grid",
-                "X and Y fields share a smoothed display. Click a cell to inspect it. Restart begins a fresh grid.",
+                "X and Y fields share a smoothed display. Click a cell on X or Y to edit that concentration. Restart begins a fresh grid.",
             )
         )
         self.status = QLabel("Grid")
@@ -722,13 +722,26 @@ class MainPage(QWidget):
             self.load_button,
         ):
             buttons.addWidget(button)
-        self.info = QLabel("Click a cell to inspect it.")
+        self.info = QLabel("Click a cell on X or Y to edit that concentration.")
         self.info.setObjectName("muted")
         self.info.setWordWrap(True)
+        edit_row = QHBoxLayout()
+        self.edit_label = QLabel("Concentration")
+        self.concentration_box = QDoubleSpinBox()
+        self.concentration_box.setRange(0.0, 1000.0)
+        self.concentration_box.setDecimals(4)
+        self.concentration_box.setSingleStep(0.1)
+        self.concentration_box.setEnabled(False)
+        self.concentration_box.valueChanged.connect(self._apply_concentration)
+        edit_row.addWidget(self.edit_label)
+        edit_row.addWidget(self.concentration_box)
+        edit_row.addStretch(1)
         layout.addWidget(self.status)
         layout.addWidget(plots, 1)
         layout.addLayout(buttons)
         layout.addWidget(self.info)
+        layout.addLayout(edit_row)
+        self._edit_cell: tuple[int, int, str] | None = None
         self._paused = True
         self._pending_resume = False
         self._draw_timer = QTimer(self)
@@ -749,7 +762,8 @@ class MainPage(QWidget):
             self._worker_state(),
         )
         self._begin_simulation(self.simulation.parameters, run=True)
-        self.info.setText("Grid restarted. Click a cell to inspect it.")
+        self._clear_editor()
+        self.info.setText("Grid restarted. Click a cell on X or Y to edit that concentration.")
 
     def _worker_state(self) -> str:
         thread_running = None if self.thread is None else self.thread.isRunning()
@@ -766,6 +780,7 @@ class MainPage(QWidget):
         self._draw_timer.stop()
         self._pending_resume = False
         self.stop_worker()
+        self._clear_editor()
         self.simulation = GridSimulation.create(parameters)
         self.simulation.maybe_stop(self._period)
         self._paused = not run
@@ -905,6 +920,7 @@ class MainPage(QWidget):
             self.simulation = load_snapshot(path)
             self._paused = True
             self.pause_button.setText("Resume")
+            self._clear_editor()
             self._draw()
         except SnapshotError as exc:
             QMessageBox.warning(self, "Load failed", str(exc))
@@ -1006,12 +1022,46 @@ class MainPage(QWidget):
         i = round(event.xdata)
         j = round(event.ydata)
         size = self.simulation.x.shape[0]
-        if 0 <= i < size and 0 <= j < size:
-            self.info.setText(
-                f"i={i}  j={j}   X={self.simulation.x[i, j]:.4f}   "
-                f"Y={self.simulation.y[i, j]:.4f}   t={self.simulation.time:.4f}   "
-                f"dt={self.simulation.dt:.3e}"
-            )
+        if not (0 <= i < size and 0 <= j < size):
+            return
+        species = "x" if event.inaxes is self._axes_x else "y"
+        self._select_cell(i, j, species)
+
+    def _select_cell(self, i: int, j: int, species: str) -> None:
+        if self.simulation is None:
+            return
+        x_value, y_value = self.simulation.cell_concentrations(i, j)
+        self._edit_cell = (i, j, species)
+        current = x_value if species == "x" else y_value
+        self.edit_label.setText(f"{species.upper()} at i={i}, j={j}")
+        self.concentration_box.blockSignals(True)
+        self.concentration_box.setValue(current)
+        self.concentration_box.blockSignals(False)
+        self.concentration_box.setEnabled(True)
+        self.info.setText(
+            f"i={i}  j={j}   X={x_value:.4f}   Y={y_value:.4f}   "
+            f"t={self.simulation.time:.4f}   dt={self.simulation.dt:.3e}"
+        )
+
+    def _apply_concentration(self, value: float) -> None:
+        if self.simulation is None or self._edit_cell is None:
+            return
+        i, j, species = self._edit_cell
+        try:
+            self.simulation.set_cell_concentration(i, j, species, float(value))
+        except ParameterError as exc:
+            self._fail(str(exc))
+            return
+        self._select_cell(i, j, species)
+        self._draw()
+
+    def _clear_editor(self) -> None:
+        self._edit_cell = None
+        self.edit_label.setText("Concentration")
+        self.concentration_box.blockSignals(True)
+        self.concentration_box.setValue(0.0)
+        self.concentration_box.blockSignals(False)
+        self.concentration_box.setEnabled(False)
 
     def resume(self) -> None:
         if self.simulation is None or self.simulation.stop_reason is not None:

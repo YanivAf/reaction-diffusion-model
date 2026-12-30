@@ -1,3 +1,4 @@
+import pytest
 from matplotlib import color_sequences
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontInfo
@@ -264,6 +265,40 @@ def test_pause_updates_without_waiting_for_redraw(qtbot) -> None:
     assert main._paused is True
     assert main.pause_button.text() == "Resume"
     main.stop_worker()
+    window.close()
+
+
+def test_clicking_x_or_y_grid_edits_that_concentration(qtbot) -> None:
+    window = LabWindow()
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.mouseClick(window.stage_buttons["grid"], Qt.MouseButton.LeftButton)
+    main = window.main_page
+    qtbot.waitUntil(lambda: main.simulation is not None and main._axes_x is not None, timeout=3000)
+    main.stop_worker()
+    main._paused = True
+
+    class Click:
+        def __init__(self, axes, x, y) -> None:
+            self.inaxes = axes
+            self.xdata = x
+            self.ydata = y
+
+    i, j = 4, 6
+    before_y = float(main.simulation.y[i, j])
+    main._click(Click(main._axes_x, i, j))
+    assert main.concentration_box.isEnabled()
+    assert main.edit_label.text() == "X at i=4, j=6"
+    main.concentration_box.setValue(7.5)
+    assert main.simulation.x[i, j] == pytest.approx(7.5)
+    assert main.simulation.y[i, j] == pytest.approx(before_y)
+
+    before_x = float(main.simulation.x[i, j])
+    main._click(Click(main._axes_y, i, j))
+    assert main.edit_label.text() == "Y at i=4, j=6"
+    main.concentration_box.setValue(6.25)
+    assert main.simulation.y[i, j] == pytest.approx(6.25)
+    assert main.simulation.x[i, j] == pytest.approx(before_x)
     window.close()
 
 
