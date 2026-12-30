@@ -112,6 +112,10 @@ def test_parameters_map_is_taller_than_the_diagnosis_row(qtbot) -> None:
     window.show()
     qtbot.waitExposed(window)
     page = window.parameter_page
+    qtbot.waitUntil(
+        lambda: page.reactions_label.height() >= page.reactions_label.sizeHint().height(),
+        timeout=1000,
+    )
     cards = [
         box
         for box in page.findChildren(QGroupBox)
@@ -147,7 +151,10 @@ def test_diagnosis_is_split_into_sections(qtbot) -> None:
     assert {"Reactions & formulas", "Reactions && formulas"} & titles
     assert "Steady state" in titles
     assert "Jacobian" in titles
-    assert "X" in window.parameter_page.reactions_label.text()
+    reactions = window.parameter_page.reactions_label.text()
+    assert "X" in reactions
+    assert reactions.count("<td align='center'>→</td>") == 4
+    assert reactions.count("<td align='center'>+</td>") == 3
     assert "ss" in window.parameter_page.steady_label.text()
     assert "xx" in window.parameter_page.jacobian_label.text()
     for box in window.parameter_page.findChildren(QGroupBox):

@@ -158,6 +158,29 @@ QSplitter::handle {
 """
 
 
+def _reaction_row(
+    left: str,
+    plus: str,
+    right: str,
+    product: str,
+    product_plus: str,
+    product_right: str,
+    rate: str,
+) -> str:
+    return (
+        "<tr>"
+        f"<td align='right'><b>{left}</b></td>"
+        f"<td align='center'>{plus}</td>"
+        f"<td align='left'><b>{right}</b></td>"
+        "<td align='center'>→</td>"
+        f"<td align='right'><b>{product}</b></td>"
+        f"<td align='center'>{product_plus}</td>"
+        f"<td align='left'><b>{product_right}</b></td>"
+        f"<td style='padding-left:10px'>{rate}</td>"
+        "</tr>"
+    )
+
+
 class MplCanvas(FigureCanvasQTAgg):
     def __init__(self, width: float = 5.0, height: float = 4.0) -> None:
         self.figure = Figure(figsize=(width, height), layout="constrained", facecolor="#ffffff")
@@ -360,12 +383,14 @@ class ParameterPage(QWidget):
         diagnosis.setSpacing(6)
         self.reactions_label = QLabel()
         self.reactions_label.setTextFormat(Qt.TextFormat.RichText)
+        self.reactions_label.setWordWrap(False)
         self.steady_label = QLabel()
         self.steady_label.setTextFormat(Qt.TextFormat.RichText)
         self.jacobian_label = QLabel()
         self.jacobian_label.setTextFormat(Qt.TextFormat.RichText)
         self.stability_label = QLabel()
         diagnosis.addWidget(self._diagnosis_card("Reactions && formulas", self.reactions_label), 3)
+        self.reactions_label.setWordWrap(False)
         diagnosis.addWidget(self._diagnosis_card("Steady state", self.steady_label), 2)
         diagnosis.addWidget(self._diagnosis_card("Jacobian", self.jacobian_label), 2)
         diagnosis.addWidget(self._diagnosis_card("Stability", self.stability_label), 4)
@@ -420,12 +445,12 @@ class ParameterPage(QWidget):
             self.stability_label.setText(diagnosis.regime)
             return
         self.reactions_label.setText(
-            "<table cellspacing='0' cellpadding='2'>"
-            f"<tr><td><b>A → X</b></td><td>k<sub>1</sub> = {parameters.k1:g}</td></tr>"
-            f"<tr><td><b>X + B → Y + W</b></td><td>k<sub>2</sub> = {parameters.k2:g}</td></tr>"
-            f"<tr><td><b>2X + Y → 3X</b></td><td>k<sub>3</sub> = {parameters.k3:g}</td></tr>"
-            f"<tr><td><b>X → W</b></td><td>k<sub>4</sub> = {parameters.k4:g}</td></tr>"
-            "</table>"
+            "<table cellspacing='0' cellpadding='1'>"
+            + _reaction_row("A", "", "", "X", "", "", f"k<sub>1</sub> = {parameters.k1:g}")
+            + _reaction_row("X", "+", "B", "Y", "+", "W", f"k<sub>2</sub> = {parameters.k2:g}")
+            + _reaction_row("2X", "+", "Y", "3X", "", "", f"k<sub>3</sub> = {parameters.k3:g}")
+            + _reaction_row("X", "", "", "W", "", "", f"k<sub>4</sub> = {parameters.k4:g}")
+            + "</table>"
             "<p style='margin:8px 0 2px 0'>dX/dt = k<sub>1</sub>A − k<sub>2</sub>BX"
             " + k<sub>3</sub>X<sup>2</sup>Y − k<sub>4</sub>X</p>"
             "<p style='margin:0'>dY/dt = k<sub>2</sub>BX − k<sub>3</sub>X<sup>2</sup>Y</p>"
