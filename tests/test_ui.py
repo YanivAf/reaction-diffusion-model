@@ -105,6 +105,38 @@ def test_setup_controls_do_not_overlap(qtbot) -> None:
     window.close()
 
 
+def test_parameters_map_is_taller_than_the_diagnosis_row(qtbot) -> None:
+    window = LabWindow()
+    qtbot.addWidget(window)
+    window.resize(1280, 840)
+    window.show()
+    qtbot.waitExposed(window)
+    page = window.parameter_page
+    cards = [
+        box
+        for box in page.findChildren(QGroupBox)
+        if box.title()
+        in {"Steady state", "Jacobian", "Stability", "Reactions & formulas", "Reactions && formulas"}
+    ]
+    tops = {box.mapTo(window, box.rect().topLeft()).y() for box in cards}
+    heights = {box.height() for box in cards}
+    assert len(cards) == 4
+    assert len(tops) == 1
+    assert len(heights) == 1
+    diagnosis_height = max(box.height() for box in cards)
+    assert page.canvas.height() > diagnosis_height
+    assert page.canvas.height() > 500
+    for label in (
+        page.reactions_label,
+        page.steady_label,
+        page.jacobian_label,
+        page.stability_label,
+    ):
+        assert label.height() >= label.sizeHint().height()
+    assert "Critical wavelength" in page.stability_label.text()
+    window.close()
+
+
 def test_diagnosis_is_split_into_sections(qtbot) -> None:
     window = LabWindow()
     qtbot.addWidget(window)

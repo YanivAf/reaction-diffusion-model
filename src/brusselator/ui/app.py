@@ -22,7 +22,6 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
-    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -119,6 +118,10 @@ QGroupBox::title {
     subcontrol-origin: margin;
     left: 10px;
     padding: 0 4px;
+}
+QGroupBox#diagnosisCard {
+    margin-top: 8px;
+    padding: 6px 6px 4px 6px;
 }
 QDoubleSpinBox, QSpinBox {
     background: #ffffff;
@@ -328,48 +331,45 @@ class ParameterPage(QWidget):
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(host)
-        scroll.setMinimumWidth(340)
-        scroll.setMaximumWidth(440)
+        scroll.setMinimumWidth(300)
+        scroll.setMaximumWidth(360)
         return scroll
+
+    def _diagnosis_card(self, title: str, label: QLabel) -> QGroupBox:
+        box = QGroupBox(title)
+        box.setObjectName("diagnosisCard")
+        box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(6, 8, 6, 6)
+        label.setWordWrap(True)
+        label.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(label)
+        return box
 
     def _build_map_and_diagnosis(self) -> QWidget:
         host = QWidget()
         column = QVBoxLayout(host)
-        self.canvas = MplCanvas(5.6, 4.4)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(6)
+        self.canvas = MplCanvas(6.4, 5.2)
+        self.canvas.setMinimumHeight(320)
         self.canvas.mpl_connect("button_press_event", self._map_click)
         column.addWidget(self.canvas, 1)
-        diagnosis = QGridLayout()
-        diagnosis.setContentsMargins(0, 4, 0, 0)
-        diagnosis.setHorizontalSpacing(8)
-        diagnosis.setVerticalSpacing(8)
-        reactions = QGroupBox("Reactions && formulas")
-        reactions_layout = QVBoxLayout(reactions)
+        diagnosis = QHBoxLayout()
+        diagnosis.setContentsMargins(0, 0, 0, 0)
+        diagnosis.setSpacing(6)
         self.reactions_label = QLabel()
-        self.reactions_label.setWordWrap(True)
         self.reactions_label.setTextFormat(Qt.TextFormat.RichText)
-        reactions_layout.addWidget(self.reactions_label)
-        steady = QGroupBox("Steady state")
-        steady_layout = QVBoxLayout(steady)
         self.steady_label = QLabel()
-        self.steady_label.setWordWrap(True)
         self.steady_label.setTextFormat(Qt.TextFormat.RichText)
-        steady_layout.addWidget(self.steady_label)
-        jacobian_box = QGroupBox("Jacobian")
-        jacobian_layout = QVBoxLayout(jacobian_box)
         self.jacobian_label = QLabel()
-        self.jacobian_label.setWordWrap(True)
         self.jacobian_label.setTextFormat(Qt.TextFormat.RichText)
-        jacobian_layout.addWidget(self.jacobian_label)
-        stability = QGroupBox("Stability")
-        stability_layout = QVBoxLayout(stability)
         self.stability_label = QLabel()
-        self.stability_label.setWordWrap(True)
-        stability_layout.addWidget(self.stability_label)
-        diagnosis.addWidget(reactions, 0, 0)
-        diagnosis.addWidget(steady, 0, 1)
-        diagnosis.addWidget(jacobian_box, 1, 0)
-        diagnosis.addWidget(stability, 1, 1)
-        column.addLayout(diagnosis)
+        diagnosis.addWidget(self._diagnosis_card("Reactions && formulas", self.reactions_label), 3)
+        diagnosis.addWidget(self._diagnosis_card("Steady state", self.steady_label), 2)
+        diagnosis.addWidget(self._diagnosis_card("Jacobian", self.jacobian_label), 2)
+        diagnosis.addWidget(self._diagnosis_card("Stability", self.stability_label), 4)
+        column.addLayout(diagnosis, 0)
         return host
 
     def current_parameters(self) -> Parameters:
