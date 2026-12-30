@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import io
 import logging
 import os
 import sys
@@ -11,14 +10,12 @@ import threading
 os.environ.setdefault("QT_API", "PySide6")
 
 import numpy as np
-from matplotlib import color_sequences, rcParams
+from matplotlib import color_sequences
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.colors import to_hex
 from matplotlib.figure import Figure
-from matplotlib.mathtext import math_to_image
 from matplotlib.patches import Patch
 from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal, Slot
-from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -83,9 +80,6 @@ MAP_FILL_COLORS = (
 )
 FIELD_INTERPOLATION = "bilinear"
 FIELD_CMAP = "viridis"
-MATH_COLOR = "#1f2933"
-MATH_TEXT_STYLE = "font-family: 'STIX Two Text', 'Times New Roman', serif; font-size: 13px;"
-rcParams["mathtext.fontset"] = "stix"
 LOGGER = logging.getLogger("brusselator.ui")
 
 LAB_STYLE = """
@@ -125,9 +119,6 @@ QGroupBox::title {
     subcontrol-origin: margin;
     left: 10px;
     padding: 0 4px;
-}
-QGroupBox#mathSection {
-    font-family: "STIX Two Text", "Times New Roman", serif;
 }
 QDoubleSpinBox, QSpinBox {
     background: #ffffff;
@@ -170,41 +161,6 @@ class MplCanvas(FigureCanvasQTAgg):
         super().__init__(self.figure)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMinimumSize(280, 240)
-
-
-def _math_panel() -> QWidget:
-    host = QWidget()
-    layout = QVBoxLayout(host)
-    layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(2)
-    return host
-
-
-def _math_pixmap(expression: str) -> QPixmap:
-    buffer = io.BytesIO()
-    math_to_image(f"${expression}$", buffer, dpi=130, format="png", color=MATH_COLOR)
-    pixmap = QPixmap()
-    pixmap.loadFromData(buffer.getvalue(), "PNG")
-    return pixmap
-
-
-def _set_math(panel: QWidget, expressions: list[str]) -> None:
-    layout = panel.layout()
-    while layout.count():
-        item = layout.takeAt(0)
-        widget = item.widget()
-        if widget is not None:
-            widget.setParent(None)
-            widget.deleteLater()
-    for expression in expressions:
-        label = QLabel()
-        if "\\" in expression:
-            label.setPixmap(_math_pixmap(expression))
-        else:
-            label.setText(expression)
-            label.setWordWrap(True)
-            label.setStyleSheet(MATH_TEXT_STYLE)
-        layout.addWidget(label)
 
 
 class GridWorker(QObject):
@@ -387,29 +343,28 @@ class ParameterPage(QWidget):
         diagnosis.setHorizontalSpacing(8)
         diagnosis.setVerticalSpacing(8)
         reactions = QGroupBox("Reactions && formulas")
-        reactions.setObjectName("mathSection")
         reactions_layout = QVBoxLayout(reactions)
-        self.reactions_panel = _math_panel()
-        reactions_layout.addWidget(self.reactions_panel)
+        self.reactions_label = QLabel()
+        self.reactions_label.setWordWrap(True)
+        self.reactions_label.setTextFormat(Qt.TextFormat.RichText)
+        reactions_layout.addWidget(self.reactions_label)
         steady = QGroupBox("Steady state")
-        steady.setObjectName("mathSection")
         steady_layout = QVBoxLayout(steady)
-        self.steady_panel = _math_panel()
-        steady_layout.addWidget(self.steady_panel)
+        self.steady_label = QLabel()
+        self.steady_label.setWordWrap(True)
+        self.steady_label.setTextFormat(Qt.TextFormat.RichText)
+        steady_layout.addWidget(self.steady_label)
         jacobian_box = QGroupBox("Jacobian")
-        jacobian_box.setObjectName("mathSection")
         jacobian_layout = QVBoxLayout(jacobian_box)
-        self.jacobian_panel = _math_panel()
-        jacobian_layout.addWidget(self.jacobian_panel)
+        self.jacobian_label = QLabel()
+        self.jacobian_label.setWordWrap(True)
+        self.jacobian_label.setTextFormat(Qt.TextFormat.RichText)
+        jacobian_layout.addWidget(self.jacobian_label)
         stability = QGroupBox("Stability")
-        stability.setObjectName("mathSection")
         stability_layout = QVBoxLayout(stability)
-        self.stability_panel = _math_panel()
-        stability_layout.addWidget(self.stability_panel)
-        self.reactions_math: tuple[str, ...] = ()
-        self.steady_math: tuple[str, ...] = ()
-        self.jacobian_math: tuple[str, ...] = ()
-        self.stability_math: tuple[str, ...] = ()
+        self.stability_label = QLabel()
+        self.stability_label.setWordWrap(True)
+        stability_layout.addWidget(self.stability_label)
         diagnosis.addWidget(reactions, 0, 0)
         diagnosis.addWidget(steady, 0, 1)
         diagnosis.addWidget(jacobian_box, 1, 0)
@@ -450,57 +405,55 @@ class ParameterPage(QWidget):
             diagnosis = diagnose(parameters)
             self._show_diagnosis(parameters, diagnosis)
         except ParameterError as exc:
-            self.reactions_math = (str(exc),)
-            self.steady_math = ()
-            self.jacobian_math = ()
-            self.stability_math = ()
-            _set_math(self.reactions_panel, [str(exc)])
-            _set_math(self.steady_panel, [])
-            _set_math(self.jacobian_panel, [])
-            _set_math(self.stability_panel, [])
+            self.reactions_label.setText(str(exc))
+            self.steady_label.setText("")
+            self.jacobian_label.setText("")
+            self.stability_label.setText("")
             return
         self._draw_map(parameters)
 
     def _show_diagnosis(self, parameters: Parameters, diagnosis: Diagnosis) -> None:
         if not parameters.kinetics:
-            self.reactions_math = ("No reaction occurring.",)
-            self.steady_math = ("Diffusion only; no kinetic steady state.",)
-            self.jacobian_math = ("Unavailable while kinetics is off.",)
-            self.stability_math = (diagnosis.regime,)
-            _set_math(self.reactions_panel, list(self.reactions_math))
-            _set_math(self.steady_panel, list(self.steady_math))
-            _set_math(self.jacobian_panel, list(self.jacobian_math))
-            _set_math(self.stability_panel, list(self.stability_math))
+            self.reactions_label.setText("No reaction occurring.")
+            self.steady_label.setText("Diffusion only; no kinetic steady state.")
+            self.jacobian_label.setText("Unavailable while kinetics is off.")
+            self.stability_label.setText(diagnosis.regime)
             return
-        self.reactions_math = (
-            rf"A \rightarrow X \qquad k_1 = {parameters.k1:g}",
-            rf"X + B \rightarrow Y + W \qquad k_2 = {parameters.k2:g}",
-            rf"2X + Y \rightarrow 3X \qquad k_3 = {parameters.k3:g}",
-            rf"X \rightarrow W \qquad k_4 = {parameters.k4:g}",
-            r"\dfrac{\mathrm{d}X}{\mathrm{d}t} = k_1 A - k_2 B X + k_3 X^{2} Y - k_4 X",
-            r"\dfrac{\mathrm{d}Y}{\mathrm{d}t} = k_2 B X - k_3 X^{2} Y",
+        self.reactions_label.setText(
+            "<table cellspacing='0' cellpadding='2'>"
+            f"<tr><td><b>A → X</b></td><td>k<sub>1</sub> = {parameters.k1:g}</td></tr>"
+            f"<tr><td><b>X + B → Y + W</b></td><td>k<sub>2</sub> = {parameters.k2:g}</td></tr>"
+            f"<tr><td><b>2X + Y → 3X</b></td><td>k<sub>3</sub> = {parameters.k3:g}</td></tr>"
+            f"<tr><td><b>X → W</b></td><td>k<sub>4</sub> = {parameters.k4:g}</td></tr>"
+            "</table>"
+            "<p style='margin:8px 0 2px 0'>dX/dt = k<sub>1</sub>A − k<sub>2</sub>BX"
+            " + k<sub>3</sub>X<sup>2</sup>Y − k<sub>4</sub>X</p>"
+            "<p style='margin:0'>dY/dt = k<sub>2</sub>BX − k<sub>3</sub>X<sup>2</sup>Y</p>"
         )
-        self.steady_math = (
-            rf"X_{{\mathrm{{ss}}}} = {diagnosis.xss:.6g}",
-            rf"Y_{{\mathrm{{ss}}}} = {diagnosis.yss:.6g}",
+        self.steady_label.setText(
+            "<table cellspacing='0' cellpadding='2'>"
+            f"<tr><td>X<sub>ss</sub></td><td><b>{diagnosis.xss:.6g}</b></td></tr>"
+            f"<tr><td>Y<sub>ss</sub></td><td><b>{diagnosis.yss:.6g}</b></td></tr>"
+            "</table>"
         )
-        self.jacobian_math = (
-            rf"a_{{xx}} = {diagnosis.axx:.6g} \qquad a_{{xy}} = {diagnosis.axy:.6g}",
-            rf"a_{{yx}} = {diagnosis.ayx:.6g} \qquad a_{{yy}} = {diagnosis.ayy:.6g}",
-            rf"\mathrm{{tr}} = {diagnosis.trace:.6g} \qquad \det = {diagnosis.determinant:.6g}",
+        self.jacobian_label.setText(
+            "<table cellspacing='0' cellpadding='3'>"
+            f"<tr><td>a<sub>xx</sub> = {diagnosis.axx:.6g}</td>"
+            f"<td>a<sub>xy</sub> = {diagnosis.axy:.6g}</td></tr>"
+            f"<tr><td>a<sub>yx</sub> = {diagnosis.ayx:.6g}</td>"
+            f"<td>a<sub>yy</sub> = {diagnosis.ayy:.6g}</td></tr>"
+            "</table>"
+            f"<p style='margin:6px 0 0 0'>trace = {diagnosis.trace:.6g}"
+            f"&nbsp;&nbsp;det = {diagnosis.determinant:.6g}</p>"
         )
-        stability = [diagnosis.regime]
+        lines = [diagnosis.regime]
         if diagnosis.critical_b_temporal is not None:
-            stability.append(rf"B_{{\mathrm{{c}}}}^{{\mathrm{{temp}}}} = {diagnosis.critical_b_temporal:.6g}")
+            lines.append(f"Critical B temporal = {diagnosis.critical_b_temporal:.6g}")
         if diagnosis.critical_b_spatial is not None:
-            stability.append(rf"B_{{\mathrm{{c}}}}^{{\mathrm{{spat}}}} = {diagnosis.critical_b_spatial:.6g}")
+            lines.append(f"Critical B spatial = {diagnosis.critical_b_spatial:.6g}")
         if diagnosis.critical_wavelength is not None:
-            stability.append(rf"\lambda_{{\mathrm{{c}}}} = {diagnosis.critical_wavelength:.6g}")
-        self.stability_math = tuple(stability)
-        _set_math(self.reactions_panel, list(self.reactions_math))
-        _set_math(self.steady_panel, list(self.steady_math))
-        _set_math(self.jacobian_panel, list(self.jacobian_math))
-        _set_math(self.stability_panel, list(self.stability_math))
+            lines.append(f"Critical wavelength = {diagnosis.critical_wavelength:.6g}")
+        self.stability_label.setText("\n".join(lines))
 
     def _draw_map(self, parameters: Parameters) -> None:
         if self._map_axes is None:
