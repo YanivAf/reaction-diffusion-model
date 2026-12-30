@@ -73,13 +73,14 @@ QLabel#stageTitle {
 QLabel#stageHint, QLabel#muted {
     color: #5b6270;
 }
-QLabel#stageChip {
+QPushButton#stageChip {
     padding: 4px 10px;
     border-radius: 10px;
     background: #e4ddd0;
     color: #5b6270;
+    border: none;
 }
-QLabel#stageChip[active="true"] {
+QPushButton#stageChip[active="true"] {
     background: #2f4d6f;
     color: #f7f4ee;
     font-weight: 600;
@@ -216,8 +217,6 @@ def _stage_header(title: str, hint: str) -> QWidget:
 
 
 class ParameterPage(QWidget):
-    accepted = Signal(object)
-
     def __init__(self) -> None:
         super().__init__()
         self.parameters = Parameters()
@@ -298,15 +297,9 @@ class ParameterPage(QWidget):
             box.toggled.connect(self._schedule_refresh)
             setup_column.addWidget(box)
         column.addWidget(setup)
-        buttons = QHBoxLayout()
         self.reset_button = QPushButton("Reset defaults")
         self.reset_button.clicked.connect(self.reset_defaults)
-        self.accept_button = QPushButton("Accept")
-        self.accept_button.setObjectName("primaryButton")
-        self.accept_button.clicked.connect(self._accept)
-        buttons.addWidget(self.reset_button)
-        buttons.addWidget(self.accept_button)
-        column.addLayout(buttons)
+        column.addWidget(self.reset_button)
         self.summary = QLabel()
         self.summary.setWordWrap(True)
         self.summary.setObjectName("muted")
@@ -459,20 +452,8 @@ class ParameterPage(QWidget):
         self.fields["A"].setValue(max(0.0, float(event.xdata)))
         self.fields["B"].setValue(max(0.0, float(event.ydata)))
 
-    def _accept(self) -> None:
-        parameters = self.current_parameters()
-        try:
-            diagnose(parameters)
-        except ParameterError as exc:
-            QMessageBox.warning(self, "Invalid parameters", str(exc))
-            return
-        self.accepted.emit(parameters)
-
 
 class TrajectoryPage(QWidget):
-    finished = Signal(object)
-    back_requested = Signal()
-
     def __init__(self) -> None:
         super().__init__()
         self.trajectory: Trajectory | None = None
@@ -489,17 +470,10 @@ class TrajectoryPage(QWidget):
         self.canvas = MplCanvas(7.2, 5.2)
         self.canvas.mpl_connect("button_press_event", self._click)
         buttons = QHBoxLayout()
-        self.back_button = QPushButton("Back to parameters")
         self.restart_button = QPushButton("Restart")
-        self.continue_button = QPushButton("Continue to grid")
-        self.continue_button.setObjectName("primaryButton")
-        self.back_button.clicked.connect(self._back)
         self.restart_button.clicked.connect(self.restart)
-        self.continue_button.clicked.connect(self._continue)
-        buttons.addWidget(self.back_button)
         buttons.addWidget(self.restart_button)
         buttons.addStretch(1)
-        buttons.addWidget(self.continue_button)
         layout.addWidget(self.status)
         layout.addWidget(self.canvas, 1)
         layout.addLayout(buttons)
@@ -564,18 +538,8 @@ class TrajectoryPage(QWidget):
         self.status.setText("Homogeneous trajectory restarted from the clicked point.")
         self.timer.start(20)
 
-    def _continue(self) -> None:
-        self.timer.stop()
-        self.finished.emit(self.trajectory)
-
-    def _back(self) -> None:
-        self.timer.stop()
-        self.back_requested.emit()
-
 
 class MainPage(QWidget):
-    back_requested = Signal()
-
     def __init__(self) -> None:
         super().__init__()
         self.simulation: GridSimulation | None = None
@@ -608,20 +572,17 @@ class MainPage(QWidget):
         plots.setStretchFactor(0, 3)
         plots.setStretchFactor(1, 1)
         buttons = QHBoxLayout()
-        self.back_button = QPushButton("Back to parameters")
         self.pause_button = QPushButton("Pause")
         self.step_button = QPushButton("Step")
         self.restart_button = QPushButton("Restart")
         self.save_button = QPushButton("Save")
         self.load_button = QPushButton("Load")
-        self.back_button.clicked.connect(self._back)
         self.pause_button.clicked.connect(self.toggle_pause)
         self.step_button.clicked.connect(self.single_step)
         self.restart_button.clicked.connect(self.restart)
         self.save_button.clicked.connect(self.save)
         self.load_button.clicked.connect(self.load)
         for button in (
-            self.back_button,
             self.pause_button,
             self.step_button,
             self.restart_button,
@@ -919,11 +880,13 @@ class MainPage(QWidget):
                 f"dt={self.simulation.dt:.3e}"
             )
 
-    def _back(self) -> None:
-        self.stop_worker()
-        self._paused = True
-        self.pause_button.setText("Resume")
-        self.back_requested.emit()
+    def resume(self) -> None:
+        if self.simulation is None or self.simulation.stop_reason is not None:
+            return
+        self._paused = False
+        self.pause_button.setText("Pause")
+        if not self._worker_busy():
+            self._start_worker()
 
 
 class LabWindow(QMainWindow):
@@ -933,15 +896,16 @@ class LabWindow(QMainWindow):
         root = QWidget()
         layout = QVBoxLayout(root)
         layout.setContentsMargins(12, 10, 12, 12)
-        self.stage_chips = {
-            "parameters": QLabel("1  Parameters"),
-            "trajectory": QLabel("2  Trajectory"),
-            "grid": QLabel("3  Grid"),
+        self.stage_buttons = {
+            "parameters": QPushButton("Parameters"),
+            "trajectory": QPushButton("Trajectory"),
+            "grid": QPushButton("Grid"),
         }
         chips = QHBoxLayout()
-        for chip in self.stage_chips.values():
-            chip.setObjectName("stageChip")
-            chips.addWidget(chip)
+        for name, button in self.stage_buttons.items():
+            button.setObjectName("stageChip")
+            button.clicked.connect(lambda _checked=False, stage=name: self._go_to(stage))
+            chips.addWidget(button)
         chips.addStretch(1)
         layout.addLayout(chips)
         self.stack = QStackedWidget()
@@ -953,41 +917,85 @@ class LabWindow(QMainWindow):
         self.stack.addWidget(self.main_page)
         layout.addWidget(self.stack, 1)
         self.setCentralWidget(root)
-        self.parameter_page.accepted.connect(self._accepted)
-        self.trajectory_page.finished.connect(self._trajectory_finished)
-        self.trajectory_page.back_requested.connect(self._show_parameters)
-        self.main_page.back_requested.connect(self._show_parameters)
         self.resize(1280, 840)
         self._parameters: Parameters | None = None
         self._set_stage("parameters")
 
     def _set_stage(self, name: str) -> None:
-        for key, chip in self.stage_chips.items():
-            chip.setProperty("active", "true" if key == name else "false")
-            chip.style().unpolish(chip)
-            chip.style().polish(chip)
+        for key, button in self.stage_buttons.items():
+            button.setProperty("active", "true" if key == name else "false")
+            button.style().unpolish(button)
+            button.style().polish(button)
+
+    def _validated_parameters(self) -> Parameters | None:
+        parameters = self.parameter_page.current_parameters()
+        try:
+            diagnose(parameters)
+        except ParameterError as exc:
+            QMessageBox.warning(self, "Invalid parameters", str(exc))
+            return None
+        return parameters
+
+    def _go_to(self, stage: str) -> None:
+        if stage == "parameters":
+            self._show_parameters()
+            return
+        parameters = self._validated_parameters()
+        if parameters is None:
+            return
+        if stage == "trajectory":
+            self._show_trajectory(parameters)
+            return
+        self._show_grid(parameters)
 
     def _show_parameters(self) -> None:
         self.main_page.stop_worker()
+        self.main_page._paused = True
+        self.main_page.pause_button.setText("Resume")
         self.trajectory_page.timer.stop()
         self.stack.setCurrentWidget(self.parameter_page)
         self._set_stage("parameters")
 
-    def _accepted(self, parameters: Parameters) -> None:
-        self._parameters = parameters
-        if parameters.kinetics:
-            self.trajectory_page.start(parameters)
-            self.stack.setCurrentWidget(self.trajectory_page)
-            self._set_stage("trajectory")
-        else:
-            self.main_page.start(parameters, None)
-            self.stack.setCurrentWidget(self.main_page)
-            self._set_stage("grid")
-
-    def _trajectory_finished(self, trajectory: Trajectory | None) -> None:
-        if self._parameters is None:
+    def _show_trajectory(self, parameters: Parameters) -> None:
+        if not parameters.kinetics:
+            QMessageBox.information(
+                self,
+                "Trajectory unavailable",
+                "Kinetics is off, so there is no homogeneous trajectory.",
+            )
             return
-        self.main_page.start(self._parameters, trajectory)
+        same_run = (
+            self._parameters == parameters and self.trajectory_page.trajectory is not None
+        )
+        self._parameters = parameters
+        self.main_page.stop_worker()
+        self.main_page._paused = True
+        self.main_page.pause_button.setText("Resume")
+        if not same_run:
+            self.trajectory_page.start(parameters)
+        elif self.trajectory_page.trajectory is not None and not self.trajectory_page.trajectory.stop_reason:
+            self.trajectory_page.timer.start(20)
+        self.stack.setCurrentWidget(self.trajectory_page)
+        self._set_stage("trajectory")
+
+    def _show_grid(self, parameters: Parameters) -> None:
+        trajectory = None
+        if (
+            self.trajectory_page.trajectory is not None
+            and self.trajectory_page.trajectory.parameters == parameters
+        ):
+            trajectory = self.trajectory_page.trajectory
+        same_run = (
+            self._parameters == parameters
+            and self.main_page.simulation is not None
+            and self.main_page.simulation.parameters == parameters
+        )
+        self._parameters = parameters
+        self.trajectory_page.timer.stop()
+        if same_run:
+            self.main_page.resume()
+        else:
+            self.main_page.start(parameters, trajectory)
         self.stack.setCurrentWidget(self.main_page)
         self._set_stage("grid")
 

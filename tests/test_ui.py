@@ -4,11 +4,12 @@ from brusselator.parameters import Parameters
 from brusselator.ui.app import LabWindow
 
 
-def test_accept_opens_trajectory_stage(qtbot) -> None:
+def test_trajectory_tab_accepts_parameters_and_opens_trajectory(qtbot) -> None:
     window = LabWindow()
     qtbot.addWidget(window)
     window.show()
-    qtbot.mouseClick(window.parameter_page.accept_button, Qt.MouseButton.LeftButton)
+    assert not hasattr(window.parameter_page, "accept_button")
+    qtbot.mouseClick(window.stage_buttons["trajectory"], Qt.MouseButton.LeftButton)
     assert window.stack.currentWidget() is window.trajectory_page
     window.trajectory_page.timer.stop()
     window.close()
@@ -78,7 +79,7 @@ def test_restart_resets_trajectory_and_grid(qtbot) -> None:
     window = LabWindow()
     qtbot.addWidget(window)
     window.show()
-    qtbot.mouseClick(window.parameter_page.accept_button, Qt.MouseButton.LeftButton)
+    qtbot.mouseClick(window.stage_buttons["trajectory"], Qt.MouseButton.LeftButton)
     page = window.trajectory_page
     for _ in range(20):
         page._tick()
@@ -87,7 +88,7 @@ def test_restart_resets_trajectory_and_grid(qtbot) -> None:
     qtbot.mouseClick(page.restart_button, Qt.MouseButton.LeftButton)
     page.timer.stop()
     assert page.trajectory.iteration == 0
-    qtbot.mouseClick(page.continue_button, Qt.MouseButton.LeftButton)
+    qtbot.mouseClick(window.stage_buttons["grid"], Qt.MouseButton.LeftButton)
     main = window.main_page
     main.stop_worker()
     assert main.simulation is not None
@@ -109,9 +110,9 @@ def test_pause_updates_without_waiting_for_redraw(qtbot) -> None:
     window = LabWindow()
     qtbot.addWidget(window)
     window.show()
-    qtbot.mouseClick(window.parameter_page.accept_button, Qt.MouseButton.LeftButton)
+    qtbot.mouseClick(window.stage_buttons["trajectory"], Qt.MouseButton.LeftButton)
     window.trajectory_page.timer.stop()
-    qtbot.mouseClick(window.trajectory_page.continue_button, Qt.MouseButton.LeftButton)
+    qtbot.mouseClick(window.stage_buttons["grid"], Qt.MouseButton.LeftButton)
     main = window.main_page
     qtbot.waitUntil(lambda: main.simulation is not None and main.simulation.iteration > 0, timeout=3000)
     qtbot.mouseClick(main.pause_button, Qt.MouseButton.LeftButton)
@@ -121,18 +122,16 @@ def test_pause_updates_without_waiting_for_redraw(qtbot) -> None:
     window.close()
 
 
-def test_back_returns_to_parameters(qtbot) -> None:
+def test_stage_buttons_return_to_parameters(qtbot) -> None:
     window = LabWindow()
     qtbot.addWidget(window)
     window.show()
-    qtbot.mouseClick(window.parameter_page.accept_button, Qt.MouseButton.LeftButton)
+    qtbot.mouseClick(window.stage_buttons["trajectory"], Qt.MouseButton.LeftButton)
     window.trajectory_page.timer.stop()
-    qtbot.mouseClick(window.trajectory_page.back_button, Qt.MouseButton.LeftButton)
+    qtbot.mouseClick(window.stage_buttons["parameters"], Qt.MouseButton.LeftButton)
     assert window.stack.currentWidget() is window.parameter_page
-    qtbot.mouseClick(window.parameter_page.accept_button, Qt.MouseButton.LeftButton)
-    window.trajectory_page.timer.stop()
-    qtbot.mouseClick(window.trajectory_page.continue_button, Qt.MouseButton.LeftButton)
+    qtbot.mouseClick(window.stage_buttons["grid"], Qt.MouseButton.LeftButton)
     window.main_page.stop_worker()
-    qtbot.mouseClick(window.main_page.back_button, Qt.MouseButton.LeftButton)
+    qtbot.mouseClick(window.stage_buttons["parameters"], Qt.MouseButton.LeftButton)
     assert window.stack.currentWidget() is window.parameter_page
     window.close()
