@@ -10,19 +10,23 @@ os.environ.setdefault("QT_API", "PySide6")
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
-from PySide6.QtCore import QObject, QThread, QTimer, Signal, Slot
+from matplotlib.patches import Patch
+from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal, Slot
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
+    QGroupBox,
     QHBoxLayout,
     QLabel,
     QMainWindow,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
     QSpinBox,
+    QSplitter,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -41,12 +45,92 @@ MAP_COLORS = {
     "stable": (0.0, 0.0, 0.6),
     "invalid": (0.0, 0.0, 0.0),
 }
+MAP_LEGEND = (
+    ("temporal_spatial", "Temporal and spatial instability"),
+    ("temporal", "Temporal instability"),
+    ("spatial", "Spatial instability"),
+    ("stable", "Stable"),
+)
+MAP_SAMPLES = 99
+FIELD_INTERPOLATION = "bilinear"
+LAB_STYLE = """
+QMainWindow, QWidget {
+    background: #f3efe6;
+    color: #1d2430;
+    font-size: 13px;
+}
+QLabel#stageTitle {
+    font-size: 18px;
+    font-weight: 600;
+}
+QLabel#stageHint, QLabel#muted {
+    color: #5b6270;
+}
+QLabel#stageChip {
+    padding: 4px 10px;
+    border-radius: 10px;
+    background: #e4ddd0;
+    color: #5b6270;
+}
+QLabel#stageChip[active="true"] {
+    background: #2f4d6f;
+    color: #f7f4ee;
+    font-weight: 600;
+}
+QGroupBox {
+    background: #fbf8f2;
+    border: 1px solid #d8d0c2;
+    border-radius: 8px;
+    margin-top: 12px;
+    padding: 10px 8px 8px 8px;
+    font-weight: 600;
+}
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 10px;
+    padding: 0 4px;
+}
+QDoubleSpinBox, QSpinBox {
+    background: #ffffff;
+    border: 1px solid #cfc6b8;
+    border-radius: 4px;
+    padding: 2px 6px;
+    min-height: 22px;
+}
+QPushButton {
+    background: #ffffff;
+    border: 1px solid #c4bbae;
+    border-radius: 6px;
+    padding: 6px 12px;
+    min-height: 24px;
+}
+QPushButton:hover {
+    background: #efe8db;
+}
+QPushButton#primaryButton {
+    background: #2f4d6f;
+    color: #f7f4ee;
+    border: 1px solid #2f4d6f;
+    font-weight: 600;
+}
+QPushButton#primaryButton:hover {
+    background: #3b5f86;
+}
+QCheckBox {
+    spacing: 8px;
+}
+QSplitter::handle {
+    background: #e4ddd0;
+}
+"""
 
 
 class MplCanvas(FigureCanvasQTAgg):
     def __init__(self, width: float = 5.0, height: float = 4.0) -> None:
-        self.figure = Figure(figsize=(width, height), layout="tight")
+        self.figure = Figure(figsize=(width, height), layout="constrained", facecolor="#fbf8f2")
         super().__init__(self.figure)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.setMinimumSize(280, 240)
 
 
 class GridWorker(QObject):
@@ -77,67 +161,134 @@ class GridWorker(QObject):
         self._running = False
 
 
+def _stage_header(title: str, hint: str) -> QWidget:
+    host = QWidget()
+    layout = QVBoxLayout(host)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(2)
+    title_label = QLabel(title)
+    title_label.setObjectName("stageTitle")
+    hint_label = QLabel(hint)
+    hint_label.setObjectName("stageHint")
+    hint_label.setWordWrap(True)
+    layout.addWidget(title_label)
+    layout.addWidget(hint_label)
+    return host
+
+
 class ParameterPage(QWidget):
     accepted = Signal(object)
 
     def __init__(self) -> None:
         super().__init__()
         self.parameters = Parameters()
-        layout = QHBoxLayout(self)
-        form_host = QWidget()
-        form = QFormLayout(form_host)
+        self._map_axes = None
+        self._map_image = None
+        self._map_marker = None
+        layout = QVBoxLayout(self)
+        layout.addWidget(
+            _stage_header(
+                "Parameters",
+                "Set the feeds, rates, and setup. Click the A-B map to place the current point.",
+            )
+        )
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.addWidget(self._build_controls())
+        splitter.addWidget(self._build_map())
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 1)
+        layout.addWidget(splitter, 1)
+        self._refresh_timer = QTimer(self)
+        self._refresh_timer.setSingleShot(True)
+        self._refresh_timer.timeout.connect(self.refresh)
+        self.refresh()
+
+    def _build_controls(self) -> QWidget:
+        host = QWidget()
+        host.setMinimumWidth(320)
+        host.setMaximumWidth(400)
+        column = QVBoxLayout(host)
         self.fields: dict[str, QDoubleSpinBox] = {}
-        for name, value in (
-            ("A", self.parameters.A),
-            ("B", self.parameters.B),
-            ("k1", self.parameters.k1),
-            ("k2", self.parameters.k2),
-            ("k3", self.parameters.k3),
-            ("k4", self.parameters.k4),
-            ("Dx", self.parameters.Dx),
-            ("Dy", self.parameters.Dy),
-        ):
-            box = QDoubleSpinBox()
-            box.setRange(0.0, 100.0)
-            box.setDecimals(3)
-            box.setValue(value)
-            box.valueChanged.connect(self.refresh)
-            self.fields[name] = box
-            form.addRow(name, box)
+        groups = (
+            ("Feeds", (("A", self.parameters.A), ("B", self.parameters.B))),
+            (
+                "Rates",
+                (
+                    ("k1", self.parameters.k1),
+                    ("k2", self.parameters.k2),
+                    ("k3", self.parameters.k3),
+                    ("k4", self.parameters.k4),
+                ),
+            ),
+            ("Diffusion", (("Dx", self.parameters.Dx), ("Dy", self.parameters.Dy))),
+        )
+        for title, rows in groups:
+            box = QGroupBox(title)
+            form = QFormLayout(box)
+            for name, value in rows:
+                spin = QDoubleSpinBox()
+                spin.setRange(0.0, 100.0)
+                spin.setDecimals(3)
+                spin.setSingleStep(0.1)
+                spin.setValue(value)
+                spin.valueChanged.connect(self._schedule_refresh)
+                self.fields[name] = spin
+                form.addRow(name, spin)
+            column.addWidget(box)
+        setup = QGroupBox("Setup")
+        setup_form = QFormLayout(setup)
         self.seed = QSpinBox()
         self.seed.setRange(0, 1_000_000)
         self.seed.setValue(self.parameters.seed)
-        self.seed.valueChanged.connect(self.refresh)
-        form.addRow("seed", self.seed)
+        self.seed.valueChanged.connect(self._schedule_refresh)
+        setup_form.addRow("Seed", self.seed)
         self.flags = {
-            "kinetics": QCheckBox("kinetics"),
-            "diffusion": QCheckBox("diffusion"),
-            "torus": QCheckBox("torus"),
-            "initialize": QCheckBox("initialize"),
-            "average_display": QCheckBox("average display"),
-            "high_res": QCheckBox("high resolution"),
+            "kinetics": QCheckBox("Kinetics"),
+            "diffusion": QCheckBox("Diffusion"),
+            "torus": QCheckBox("Torus"),
+            "initialize": QCheckBox("Initialize grid"),
+            "average_display": QCheckBox("Average display"),
+            "high_res": QCheckBox("High resolution (50×50)"),
         }
         for name, box in self.flags.items():
             box.setChecked(bool(getattr(self.parameters, name)))
-            box.toggled.connect(self.refresh)
-            form.addRow(box)
+            box.toggled.connect(self._schedule_refresh)
+            setup_form.addRow(box)
+        column.addWidget(setup)
         self.accept_button = QPushButton("Accept")
+        self.accept_button.setObjectName("primaryButton")
         self.accept_button.clicked.connect(self._accept)
-        form.addRow(self.accept_button)
+        column.addWidget(self.accept_button)
         self.summary = QLabel()
         self.summary.setWordWrap(True)
-        form.addRow(self.summary)
-        self.canvas = MplCanvas(5.2, 5.2)
+        self.summary.setObjectName("muted")
+        column.addWidget(self.summary)
+        column.addStretch(1)
+        return host
+
+    def _build_map(self) -> QWidget:
+        host = QWidget()
+        column = QVBoxLayout(host)
+        self.canvas = MplCanvas(5.6, 5.2)
         self.canvas.mpl_connect("button_press_event", self._map_click)
-        layout.addWidget(form_host, 1)
-        layout.addWidget(self.canvas, 1)
-        self.refresh()
+        column.addWidget(self.canvas, 1)
+        legend = QLabel(
+            "Purple: dynamic patterns    Gray: oscillation    "
+            "Gold: static patterns    Blue: stable"
+        )
+        legend.setObjectName("muted")
+        legend.setWordWrap(True)
+        column.addWidget(legend)
+        return host
 
     def current_parameters(self) -> Parameters:
         values = {name: box.value() for name, box in self.fields.items()}
         flags = {name: box.isChecked() for name, box in self.flags.items()}
         parameters = Parameters(**values, **flags, seed=int(self.seed.value()))
         return apply_zero_source_rules(parameters)
+
+    def _schedule_refresh(self) -> None:
+        self._refresh_timer.start(60)
 
     def refresh(self) -> None:
         parameters = self.current_parameters()
@@ -151,27 +302,54 @@ class ParameterPage(QWidget):
         self._draw_map(parameters)
 
     def _draw_map(self, parameters: Parameters) -> None:
-        self.canvas.figure.clear()
-        axes = self.canvas.figure.add_subplot(111)
+        if self._map_axes is None:
+            self._map_axes = self.canvas.figure.add_subplot(111)
+        axes = self._map_axes
         if parameters.A <= 0 or parameters.B <= 0 or not parameters.kinetics:
+            axes.clear()
+            self._map_image = None
+            self._map_marker = None
             axes.set_title("A-B map unavailable")
             self.canvas.draw_idle()
             return
-        a_values, b_values, cells = stability_map(parameters, samples=40)
+        a_values, b_values, cells = stability_map(parameters, samples=MAP_SAMPLES)
         image = np.zeros((len(b_values), len(a_values), 3))
         for row, line in enumerate(cells):
             for col, kind in enumerate(line):
                 image[row, col] = MAP_COLORS[kind]
-        axes.imshow(
-            image,
-            origin="lower",
-            extent=[a_values[0], a_values[-1], b_values[0], b_values[-1]],
-            aspect="auto",
-        )
-        axes.scatter([parameters.A], [parameters.B], s=40, facecolors="none", edgecolors="red")
-        axes.set_xlabel("A")
-        axes.set_ylabel("B")
-        axes.set_title("A-B stability map")
+        extent = [a_values[0], a_values[-1], b_values[0], b_values[-1]]
+        if self._map_image is None:
+            axes.clear()
+            self._map_image = axes.imshow(
+                image,
+                origin="lower",
+                extent=extent,
+                aspect="auto",
+                interpolation="nearest",
+            )
+            self._map_marker = axes.scatter(
+                [parameters.A],
+                [parameters.B],
+                s=70,
+                facecolors="none",
+                edgecolors="#c0392b",
+                linewidths=1.8,
+                zorder=3,
+            )
+            axes.set_xlabel("A")
+            axes.set_ylabel("B")
+            axes.set_title("A-B stability map")
+            handles = [
+                Patch(facecolor=MAP_COLORS[key], edgecolor="none", label=label)
+                for key, label in MAP_LEGEND
+            ]
+            axes.legend(handles=handles, loc="upper right", fontsize=8, framealpha=0.92)
+        else:
+            self._map_image.set_data(image)
+            self._map_image.set_extent(extent)
+            axes.set_xlim(extent[0], extent[1])
+            axes.set_ylim(extent[2], extent[3])
+            self._map_marker.set_offsets([[parameters.A, parameters.B]])
         self.canvas.draw_idle()
 
     def _map_click(self, event) -> None:
@@ -196,21 +374,31 @@ class TrajectoryPage(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.trajectory: Trajectory | None = None
+        self._axes = None
+        self._path = None
         layout = QVBoxLayout(self)
+        layout.addWidget(
+            _stage_header(
+                "Homogeneous trajectory",
+                "Watch the well-mixed orbit. Click the plane to restart from a new point.",
+            )
+        )
         self.status = QLabel("Trajectory")
-        self.canvas = MplCanvas(6.0, 5.0)
+        self.canvas = MplCanvas(7.2, 5.2)
         self.canvas.mpl_connect("button_press_event", self._click)
         self.continue_button = QPushButton("Continue to grid")
+        self.continue_button.setObjectName("primaryButton")
         self.continue_button.clicked.connect(self._continue)
         layout.addWidget(self.status)
-        layout.addWidget(self.canvas)
+        layout.addWidget(self.canvas, 1)
         layout.addWidget(self.continue_button)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
 
     def start(self, parameters: Parameters) -> None:
         self.trajectory = Trajectory.create(parameters)
-        self.status.setText("Homogeneous trajectory. Click the plane to restart.")
+        self.status.setText("Homogeneous trajectory running.")
+        self._draw()
         self.timer.start(20)
 
     def _tick(self) -> None:
@@ -230,15 +418,25 @@ class TrajectoryPage(QWidget):
     def _draw(self) -> None:
         if self.trajectory is None:
             return
-        self.canvas.figure.clear()
-        axes = self.canvas.figure.add_subplot(111)
-        axes.plot(self.trajectory.xs, self.trajectory.ys, color="purple")
-        axes.axvline(self.trajectory.xss, color="green", linewidth=0.8)
-        axes.axhline(self.trajectory.yss, color="red", linewidth=0.8)
-        axes.set_xlabel("X")
-        axes.set_ylabel("Y")
-        axes.set_title(
-            f"t={self.trajectory.time:.3f}  period={self.trajectory.period:.4f}  n={self.trajectory.iteration}"
+        if self._axes is None:
+            self._axes = self.canvas.figure.add_subplot(111)
+            (self._path,) = self._axes.plot([], [], color="#6b2d7b", linewidth=1.6)
+            self._xss_line = self._axes.axvline(
+                self.trajectory.xss, color="#2e7d4f", linewidth=0.9
+            )
+            self._yss_line = self._axes.axhline(
+                self.trajectory.yss, color="#b03a2e", linewidth=0.9
+            )
+            self._axes.set_xlabel("X")
+            self._axes.set_ylabel("Y")
+        self._path.set_data(self.trajectory.xs, self.trajectory.ys)
+        self._xss_line.set_xdata([self.trajectory.xss, self.trajectory.xss])
+        self._yss_line.set_ydata([self.trajectory.yss, self.trajectory.yss])
+        self._axes.relim()
+        self._axes.autoscale_view()
+        self._axes.set_title(
+            f"t={self.trajectory.time:.3f}   period={self.trajectory.period:.4f}   "
+            f"n={self.trajectory.iteration}"
         )
         self.canvas.draw_idle()
 
@@ -247,6 +445,7 @@ class TrajectoryPage(QWidget):
             return
         parameters = self.trajectory.parameters
         self.trajectory = Trajectory.create(parameters, float(event.xdata), float(event.ydata))
+        self.status.setText("Homogeneous trajectory restarted from the clicked point.")
         self.timer.start(20)
 
     def _continue(self) -> None:
@@ -260,10 +459,32 @@ class MainPage(QWidget):
         self.simulation: GridSimulation | None = None
         self.thread: QThread | None = None
         self.worker: GridWorker | None = None
+        self._period = 0.0
+        self._axes_x = None
+        self._axes_y = None
+        self._axes_trace = None
+        self._image_x = None
+        self._image_y = None
+        self._colorbar_x = None
+        self._colorbar_y = None
+        self._trace_x = None
+        self._trace_y = None
         layout = QVBoxLayout(self)
+        layout.addWidget(
+            _stage_header(
+                "Spatial grid",
+                "X and Y fields share a smoothed display. Click a cell to inspect it.",
+            )
+        )
         self.status = QLabel("Grid")
-        self.canvas = MplCanvas(8.0, 4.5)
+        plots = QSplitter(Qt.Orientation.Vertical)
+        self.canvas = MplCanvas(8.4, 5.6)
         self.canvas.mpl_connect("button_press_event", self._click)
+        self.trace_canvas = MplCanvas(8.4, 2.2)
+        plots.addWidget(self.canvas)
+        plots.addWidget(self.trace_canvas)
+        plots.setStretchFactor(0, 3)
+        plots.setStretchFactor(1, 1)
         buttons = QHBoxLayout()
         self.pause_button = QPushButton("Pause")
         self.step_button = QPushButton("Step")
@@ -276,8 +497,9 @@ class MainPage(QWidget):
         for button in (self.pause_button, self.step_button, self.save_button, self.load_button):
             buttons.addWidget(button)
         self.info = QLabel("Click a cell to inspect it.")
+        self.info.setObjectName("muted")
         layout.addWidget(self.status)
-        layout.addWidget(self.canvas)
+        layout.addWidget(plots, 1)
         layout.addLayout(buttons)
         layout.addWidget(self.info)
         self._paused = True
@@ -363,6 +585,44 @@ class MainPage(QWidget):
         self.pause_button.setText("Resume")
         self.status.setText(message)
 
+    def _ensure_artists(self, size: int) -> None:
+        if self._axes_x is not None:
+            return
+        grid = self.canvas.figure.add_gridspec(1, 2)
+        self._axes_x = self.canvas.figure.add_subplot(grid[0, 0])
+        self._axes_y = self.canvas.figure.add_subplot(grid[0, 1])
+        empty = np.zeros((size, size))
+        self._image_x = self._axes_x.imshow(
+            empty.T,
+            origin="lower",
+            cmap="cividis",
+            interpolation=FIELD_INTERPOLATION,
+            vmin=0.0,
+            vmax=1.0,
+        )
+        self._image_y = self._axes_y.imshow(
+            empty.T,
+            origin="lower",
+            cmap="cividis",
+            interpolation=FIELD_INTERPOLATION,
+            vmin=0.0,
+            vmax=1.0,
+        )
+        self._colorbar_x = self.canvas.figure.colorbar(self._image_x, ax=self._axes_x, fraction=0.046)
+        self._colorbar_y = self.canvas.figure.colorbar(self._image_y, ax=self._axes_y, fraction=0.046)
+        self._axes_x.set_title("X")
+        self._axes_y.set_title("Y")
+        self._axes_x.set_xlabel("i")
+        self._axes_y.set_xlabel("i")
+        self._axes_x.set_ylabel("j")
+        self._axes_trace = self.trace_canvas.figure.add_subplot(111)
+        (self._trace_x,) = self._axes_trace.plot([], [], color="#2e7d4f", label="X")
+        (self._trace_y,) = self._axes_trace.plot([], [], color="#b03a2e", label="Y")
+        self._axes_trace.set_xlabel("t")
+        self._axes_trace.set_ylabel("probe")
+        self._axes_trace.legend(loc="upper right", fontsize=8)
+        self._axes_trace.set_title("Probe versus time")
+
     def _draw(self) -> None:
         if self.simulation is None:
             return
@@ -375,32 +635,51 @@ class MainPage(QWidget):
             iteration = sim.iteration
             fastest = sim.fastest_step
             stop_reason = sim.stop_reason
-        self.canvas.figure.clear()
-        ax_x = self.canvas.figure.add_subplot(1, 2, 1)
-        ax_y = self.canvas.figure.add_subplot(1, 2, 2)
-        vmax = max(float(np.max(x_view)), float(np.max(y_view)), 1e-6)
-        ax_x.imshow(x_view.T, origin="lower", cmap="cividis", vmin=0.0, vmax=vmax)
-        ax_y.imshow(y_view.T, origin="lower", cmap="cividis", vmin=0.0, vmax=vmax)
-        ax_x.set_title("X")
-        ax_y.set_title("Y")
+            history = list(sim.history)
+        size = x_view.shape[0]
+        self._ensure_artists(size)
+        x_max = max(float(np.max(x_view)), 1e-6)
+        y_max = max(float(np.max(y_view)), 1e-6)
+        extent = [-0.5, size - 0.5, -0.5, size - 0.5]
+        self._image_x.set_data(x_view.T)
+        self._image_y.set_data(y_view.T)
+        self._image_x.set_extent(extent)
+        self._image_y.set_extent(extent)
+        self._image_x.set_clim(0.0, x_max)
+        self._image_y.set_clim(0.0, y_max)
+        self._axes_x.set_xlim(extent[0], extent[1])
+        self._axes_x.set_ylim(extent[2], extent[3])
+        self._axes_y.set_xlim(extent[0], extent[1])
+        self._axes_y.set_ylim(extent[2], extent[3])
+        self._colorbar_x.update_normal(self._image_x)
+        self._colorbar_y.update_normal(self._image_y)
+        times = [row["t"] for row in history]
+        self._trace_x.set_data(times, [row["x"] for row in history])
+        self._trace_y.set_data(times, [row["y"] for row in history])
+        self._axes_trace.relim()
+        self._axes_trace.autoscale_view()
         self.canvas.draw_idle()
+        self.trace_canvas.draw_idle()
         stats_x = float(np.min(x_view)), float(np.max(x_view)), float(np.mean(x_view))
+        stats_y = float(np.min(y_view)), float(np.max(y_view)), float(np.mean(y_view))
         self.status.setText(
-            f"t={time:.4f}  dt={dt:.3e}  n={iteration}  "
-            f"fastest={fastest}  X[{stats_x[0]:.3f},{stats_x[1]:.3f}]  "
+            f"t={time:.4f}   dt={dt:.3e}   n={iteration}   fastest={fastest or '-'}   "
+            f"X[{stats_x[0]:.3f}, {stats_x[1]:.3f}]   Y[{stats_y[0]:.3f}, {stats_y[1]:.3f}]   "
             f"stop={stop_reason or '-'}"
         )
 
     def _click(self, event) -> None:
-        if self.simulation is None or event.xdata is None or event.ydata is None:
+        if self.simulation is None or event.inaxes not in {self._axes_x, self._axes_y}:
+            return
+        if event.xdata is None or event.ydata is None:
             return
         i = round(event.xdata)
         j = round(event.ydata)
         size = self.simulation.x.shape[0]
         if 0 <= i < size and 0 <= j < size:
             self.info.setText(
-                f"i={i} j={j}  X={self.simulation.x[i, j]:.4f}  "
-                f"Y={self.simulation.y[i, j]:.4f}  t={self.simulation.time:.4f}  "
+                f"i={i}  j={j}   X={self.simulation.x[i, j]:.4f}   "
+                f"Y={self.simulation.y[i, j]:.4f}   t={self.simulation.time:.4f}   "
                 f"dt={self.simulation.dt:.3e}"
             )
 
@@ -409,6 +688,20 @@ class LabWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("Brusselator lab")
+        root = QWidget()
+        layout = QVBoxLayout(root)
+        layout.setContentsMargins(12, 10, 12, 12)
+        self.stage_chips = {
+            "parameters": QLabel("1  Parameters"),
+            "trajectory": QLabel("2  Trajectory"),
+            "grid": QLabel("3  Grid"),
+        }
+        chips = QHBoxLayout()
+        for chip in self.stage_chips.values():
+            chip.setObjectName("stageChip")
+            chips.addWidget(chip)
+        chips.addStretch(1)
+        layout.addLayout(chips)
         self.stack = QStackedWidget()
         self.parameter_page = ParameterPage()
         self.trajectory_page = TrajectoryPage()
@@ -416,26 +709,37 @@ class LabWindow(QMainWindow):
         self.stack.addWidget(self.parameter_page)
         self.stack.addWidget(self.trajectory_page)
         self.stack.addWidget(self.main_page)
-        self.setCentralWidget(self.stack)
+        layout.addWidget(self.stack, 1)
+        self.setCentralWidget(root)
         self.parameter_page.accepted.connect(self._accepted)
         self.trajectory_page.finished.connect(self._trajectory_finished)
-        self.resize(1100, 720)
+        self.resize(1280, 840)
         self._parameters: Parameters | None = None
+        self._set_stage("parameters")
+
+    def _set_stage(self, name: str) -> None:
+        for key, chip in self.stage_chips.items():
+            chip.setProperty("active", "true" if key == name else "false")
+            chip.style().unpolish(chip)
+            chip.style().polish(chip)
 
     def _accepted(self, parameters: Parameters) -> None:
         self._parameters = parameters
         if parameters.kinetics:
             self.trajectory_page.start(parameters)
             self.stack.setCurrentWidget(self.trajectory_page)
+            self._set_stage("trajectory")
         else:
             self.main_page.start(parameters, None)
             self.stack.setCurrentWidget(self.main_page)
+            self._set_stage("grid")
 
     def _trajectory_finished(self, trajectory: Trajectory | None) -> None:
         if self._parameters is None:
             return
         self.main_page.start(self._parameters, trajectory)
         self.stack.setCurrentWidget(self.main_page)
+        self._set_stage("grid")
 
     def closeEvent(self, event) -> None:
         self.main_page.stop_worker()
@@ -444,6 +748,8 @@ class LabWindow(QMainWindow):
 
 def run() -> int:
     app = QApplication.instance() or QApplication(sys.argv)
+    app.setStyle("Fusion")
+    app.setStyleSheet(LAB_STYLE)
     window = LabWindow()
     window.show()
     return app.exec()
