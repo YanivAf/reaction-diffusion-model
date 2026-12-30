@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -248,7 +249,7 @@ class ParameterPage(QWidget):
         )
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.addWidget(self._build_controls())
-        splitter.addWidget(self._build_map())
+        splitter.addWidget(self._build_map_and_diagnosis())
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
         layout.addWidget(splitter, 1)
@@ -313,33 +314,6 @@ class ParameterPage(QWidget):
         self.reset_button = QPushButton("Reset defaults")
         self.reset_button.clicked.connect(self.reset_defaults)
         column.addWidget(self.reset_button)
-        reactions = QGroupBox("Reactions && formulas")
-        reactions_layout = QVBoxLayout(reactions)
-        self.reactions_label = QLabel()
-        self.reactions_label.setWordWrap(True)
-        self.reactions_label.setTextFormat(Qt.TextFormat.RichText)
-        reactions_layout.addWidget(self.reactions_label)
-        column.addWidget(reactions)
-        steady = QGroupBox("Steady state")
-        steady_layout = QVBoxLayout(steady)
-        self.steady_label = QLabel()
-        self.steady_label.setWordWrap(True)
-        self.steady_label.setTextFormat(Qt.TextFormat.RichText)
-        steady_layout.addWidget(self.steady_label)
-        column.addWidget(steady)
-        jacobian_box = QGroupBox("Jacobian")
-        jacobian_layout = QVBoxLayout(jacobian_box)
-        self.jacobian_label = QLabel()
-        self.jacobian_label.setWordWrap(True)
-        self.jacobian_label.setTextFormat(Qt.TextFormat.RichText)
-        jacobian_layout.addWidget(self.jacobian_label)
-        column.addWidget(jacobian_box)
-        stability = QGroupBox("Stability")
-        stability_layout = QVBoxLayout(stability)
-        self.stability_label = QLabel()
-        self.stability_label.setWordWrap(True)
-        stability_layout.addWidget(self.stability_label)
-        column.addWidget(stability)
         column.addStretch(1)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -350,10 +324,10 @@ class ParameterPage(QWidget):
         scroll.setMaximumWidth(440)
         return scroll
 
-    def _build_map(self) -> QWidget:
+    def _build_map_and_diagnosis(self) -> QWidget:
         host = QWidget()
         column = QVBoxLayout(host)
-        self.canvas = MplCanvas(5.6, 5.2)
+        self.canvas = MplCanvas(5.6, 4.4)
         self.canvas.mpl_connect("button_press_event", self._map_click)
         column.addWidget(self.canvas, 1)
         legend = QLabel(
@@ -363,6 +337,38 @@ class ParameterPage(QWidget):
         legend.setObjectName("muted")
         legend.setWordWrap(True)
         column.addWidget(legend)
+        diagnosis = QGridLayout()
+        diagnosis.setContentsMargins(0, 4, 0, 0)
+        diagnosis.setHorizontalSpacing(8)
+        diagnosis.setVerticalSpacing(8)
+        reactions = QGroupBox("Reactions && formulas")
+        reactions_layout = QVBoxLayout(reactions)
+        self.reactions_label = QLabel()
+        self.reactions_label.setWordWrap(True)
+        self.reactions_label.setTextFormat(Qt.TextFormat.RichText)
+        reactions_layout.addWidget(self.reactions_label)
+        steady = QGroupBox("Steady state")
+        steady_layout = QVBoxLayout(steady)
+        self.steady_label = QLabel()
+        self.steady_label.setWordWrap(True)
+        self.steady_label.setTextFormat(Qt.TextFormat.RichText)
+        steady_layout.addWidget(self.steady_label)
+        jacobian_box = QGroupBox("Jacobian")
+        jacobian_layout = QVBoxLayout(jacobian_box)
+        self.jacobian_label = QLabel()
+        self.jacobian_label.setWordWrap(True)
+        self.jacobian_label.setTextFormat(Qt.TextFormat.RichText)
+        jacobian_layout.addWidget(self.jacobian_label)
+        stability = QGroupBox("Stability")
+        stability_layout = QVBoxLayout(stability)
+        self.stability_label = QLabel()
+        self.stability_label.setWordWrap(True)
+        stability_layout.addWidget(self.stability_label)
+        diagnosis.addWidget(reactions, 0, 0)
+        diagnosis.addWidget(steady, 0, 1)
+        diagnosis.addWidget(jacobian_box, 1, 0)
+        diagnosis.addWidget(stability, 1, 1)
+        column.addLayout(diagnosis)
         return host
 
     def current_parameters(self) -> Parameters:
@@ -413,31 +419,31 @@ class ParameterPage(QWidget):
             self.stability_label.setText(diagnosis.regime)
             return
         self.reactions_label.setText(
-            "<p style='margin:0 0 6px 0'><b>A → X</b>"
-            f"&nbsp;&nbsp;k<sub>1</sub>={parameters.k1:g}</p>"
-            "<p style='margin:0 0 6px 0'><b>X + B → Y + W</b>"
-            f"&nbsp;&nbsp;k<sub>2</sub>={parameters.k2:g}</p>"
-            "<p style='margin:0 0 6px 0'><b>2X + Y → 3X</b>"
-            f"&nbsp;&nbsp;k<sub>3</sub>={parameters.k3:g}</p>"
-            "<p style='margin:0 0 8px 0'><b>X → W</b>"
-            f"&nbsp;&nbsp;k<sub>4</sub>={parameters.k4:g}</p>"
-            "<p style='margin:0 0 4px 0'>dX/dt = k<sub>1</sub>A − k<sub>2</sub>BX"
+            "<table cellspacing='0' cellpadding='2'>"
+            f"<tr><td><b>A → X</b></td><td>k<sub>1</sub> = {parameters.k1:g}</td></tr>"
+            f"<tr><td><b>X + B → Y + W</b></td><td>k<sub>2</sub> = {parameters.k2:g}</td></tr>"
+            f"<tr><td><b>2X + Y → 3X</b></td><td>k<sub>3</sub> = {parameters.k3:g}</td></tr>"
+            f"<tr><td><b>X → W</b></td><td>k<sub>4</sub> = {parameters.k4:g}</td></tr>"
+            "</table>"
+            "<p style='margin:8px 0 2px 0'>dX/dt = k<sub>1</sub>A − k<sub>2</sub>BX"
             " + k<sub>3</sub>X<sup>2</sup>Y − k<sub>4</sub>X</p>"
             "<p style='margin:0'>dY/dt = k<sub>2</sub>BX − k<sub>3</sub>X<sup>2</sup>Y</p>"
         )
         self.steady_label.setText(
-            f"<p style='margin:0 0 4px 0'>X<sub>ss</sub> = {diagnosis.xss:.6g}</p>"
-            f"<p style='margin:0'>Y<sub>ss</sub> = {diagnosis.yss:.6g}</p>"
+            "<table cellspacing='0' cellpadding='2'>"
+            f"<tr><td>X<sub>ss</sub></td><td><b>{diagnosis.xss:.6g}</b></td></tr>"
+            f"<tr><td>Y<sub>ss</sub></td><td><b>{diagnosis.yss:.6g}</b></td></tr>"
+            "</table>"
         )
         self.jacobian_label.setText(
-            "<p style='margin:0 0 4px 0'>"
-            f"a<sub>xx</sub>={diagnosis.axx:.6g}&nbsp;&nbsp;"
-            f"a<sub>xy</sub>={diagnosis.axy:.6g}</p>"
-            "<p style='margin:0 0 4px 0'>"
-            f"a<sub>yx</sub>={diagnosis.ayx:.6g}&nbsp;&nbsp;"
-            f"a<sub>yy</sub>={diagnosis.ayy:.6g}</p>"
-            f"<p style='margin:0'>trace={diagnosis.trace:.6g}&nbsp;&nbsp;"
-            f"det={diagnosis.determinant:.6g}</p>"
+            "<table cellspacing='0' cellpadding='3'>"
+            f"<tr><td>a<sub>xx</sub> = {diagnosis.axx:.6g}</td>"
+            f"<td>a<sub>xy</sub> = {diagnosis.axy:.6g}</td></tr>"
+            f"<tr><td>a<sub>yx</sub> = {diagnosis.ayx:.6g}</td>"
+            f"<td>a<sub>yy</sub> = {diagnosis.ayy:.6g}</td></tr>"
+            "</table>"
+            f"<p style='margin:6px 0 0 0'>trace = {diagnosis.trace:.6g}"
+            f"&nbsp;&nbsp;det = {diagnosis.determinant:.6g}</p>"
         )
         lines = [diagnosis.regime]
         if diagnosis.critical_b_temporal is not None:

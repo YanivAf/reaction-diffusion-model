@@ -74,7 +74,9 @@ def test_setup_controls_do_not_overlap(qtbot) -> None:
 def test_diagnosis_is_split_into_sections(qtbot) -> None:
     window = LabWindow()
     qtbot.addWidget(window)
+    window.resize(1280, 840)
     window.show()
+    qtbot.waitExposed(window)
     titles = {box.title() for box in window.parameter_page.findChildren(QGroupBox)}
     assert {"Reactions & formulas", "Reactions && formulas"} & titles
     assert "Steady state" in titles
@@ -82,6 +84,10 @@ def test_diagnosis_is_split_into_sections(qtbot) -> None:
     assert "X" in window.parameter_page.reactions_label.text()
     assert "ss" in window.parameter_page.steady_label.text()
     assert "xx" in window.parameter_page.jacobian_label.text()
+    for box in window.parameter_page.findChildren(QGroupBox):
+        if box.title() in {"Steady state", "Jacobian", "Reactions & formulas", "Reactions && formulas"}:
+            bottom = box.mapTo(window, box.rect().bottomLeft()).y()
+            assert bottom <= window.height()
     window.close()
 
 
