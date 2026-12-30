@@ -57,6 +57,19 @@ MAP_LEGEND = (
 MAP_SAMPLES = 200
 MAP_A_MAX = 4.0
 MAP_B_MAX = 10.0
+MAP_KIND_CODE = {
+    "stable": 0,
+    "spatial": 1,
+    "temporal": 2,
+    "temporal_spatial": 3,
+    "invalid": 0,
+}
+MAP_FILL_COLORS = (
+    MAP_COLORS["stable"],
+    MAP_COLORS["spatial"],
+    MAP_COLORS["temporal"],
+    MAP_COLORS["temporal_spatial"],
+)
 FIELD_INTERPOLATION = "bilinear"
 LOGGER = logging.getLogger("brusselator.ui")
 
@@ -221,7 +234,7 @@ class ParameterPage(QWidget):
         super().__init__()
         self.parameters = Parameters()
         self._map_axes = None
-        self._map_image = None
+        self._map_contour = None
         self._map_marker = None
         self._map_key: tuple[object, ...] | None = None
         self._map_a_max = MAP_A_MAX
@@ -441,7 +454,7 @@ class ParameterPage(QWidget):
         axes = self._map_axes
         if parameters.A <= 0 or parameters.B <= 0 or not parameters.kinetics:
             axes.clear()
-            self._map_image = None
+            self._map_contour = None
             self._map_marker = None
             axes.set_title("A-B map unavailable")
             self._map_key = None
@@ -465,7 +478,7 @@ class ParameterPage(QWidget):
             self._map_a_max,
             self._map_b_max,
         )
-        if self._map_image is not None and self._map_key == map_key and not expanded:
+        if self._map_contour is not None and self._map_key == map_key and not expanded:
             self._map_marker.set_offsets([[parameters.A, parameters.B]])
             self.canvas.draw_idle()
             return
@@ -475,20 +488,39 @@ class ParameterPage(QWidget):
             a_max=self._map_a_max,
             b_max=self._map_b_max,
         )
-        image = np.zeros((len(b_values), len(a_values), 3))
-        for row, line in enumerate(cells):
-            for col, kind in enumerate(line):
-                image[row, col] = MAP_COLORS[kind]
-        extent = [0.0, self._map_a_max, 0.0, self._map_b_max]
-        if self._map_image is None:
+        regimes = np.pad(
+            np.array(
+                [[MAP_KIND_CODE[kind] for kind in line] for line in cells],
+                dtype=float,
+            ),
+            1,
+            mode="edge",
+        )
+        a_edges = np.concatenate(([0.0], a_values, [self._map_a_max]))
+        b_edges = np.concatenate(([0.0], b_values, [self._map_b_max]))
+        mesh_a, mesh_b = np.meshgrid(a_edges, b_edges)
+        if self._map_contour is not None:
+            self._map_contour.remove()
+            self._map_contour = None
+        if self._map_marker is None:
             axes.clear()
-            self._map_image = axes.imshow(
-                image,
-                origin="lower",
-                extent=extent,
-                aspect="auto",
-                interpolation="bilinear",
-            )
+            axes.set_xlabel("A")
+            axes.set_ylabel("B")
+            axes.set_title("A-B stability map")
+            handles = [
+                Patch(facecolor=MAP_COLORS[key], edgecolor="none", label=label)
+                for key, label in MAP_LEGEND
+            ]
+            axes.legend(handles=handles, loc="upper right", fontsize=8, framealpha=0.92)
+        self._map_contour = axes.contourf(
+            mesh_a,
+            mesh_b,
+            regimes,
+            levels=[-0.5, 0.5, 1.5, 2.5, 3.5],
+            colors=MAP_FILL_COLORS,
+            antialiased=True,
+        )
+        if self._map_marker is None:
             self._map_marker = axes.scatter(
                 [parameters.A],
                 [parameters.B],
@@ -498,17 +530,7 @@ class ParameterPage(QWidget):
                 linewidths=1.8,
                 zorder=3,
             )
-            axes.set_xlabel("A")
-            axes.set_ylabel("B")
-            axes.set_title("A-B stability map")
-            handles = [
-                Patch(facecolor=MAP_COLORS[key], edgecolor="none", label=label)
-                for key, label in MAP_LEGEND
-            ]
-            axes.legend(handles=handles, loc="upper right", fontsize=8, framealpha=0.92)
         else:
-            self._map_image.set_data(image)
-            self._map_image.set_extent(extent)
             self._map_marker.set_offsets([[parameters.A, parameters.B]])
         axes.set_xlim(0.0, self._map_a_max)
         axes.set_ylim(0.0, self._map_b_max)

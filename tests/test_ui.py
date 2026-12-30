@@ -16,6 +16,16 @@ def test_trajectory_tab_accepts_parameters_and_opens_trajectory(qtbot) -> None:
     window.close()
 
 
+def test_map_uses_sharp_regime_boundaries(qtbot) -> None:
+    window = LabWindow()
+    qtbot.addWidget(window)
+    window.show()
+    page = window.parameter_page
+    assert page._map_contour is not None
+    assert not page._map_axes.images
+    window.close()
+
+
 def test_map_axes_stay_fixed_when_feeds_change(qtbot) -> None:
     window = LabWindow()
     qtbot.addWidget(window)
