@@ -1,9 +1,38 @@
 from matplotlib import color_sequences
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QGroupBox, QLabel
+from PySide6.QtGui import QFontInfo
+from PySide6.QtWidgets import QApplication, QGroupBox, QLabel
 
 from brusselator.parameters import Parameters
-from brusselator.ui.app import FIELD_CMAP, MAP_COLORS, LabWindow
+from brusselator.ui.app import (
+    FIELD_CMAP,
+    LAB_FONT_PX,
+    LAB_LEGEND_FONT,
+    LAB_TITLE_PX,
+    LAB_WINDOW_SIZE,
+    MAP_COLORS,
+    LabWindow,
+)
+
+
+def test_lab_fonts_are_about_double_the_previous_size(qtbot) -> None:
+    window = LabWindow()
+    qtbot.addWidget(window)
+    window.show()
+    title = window.parameter_page.findChild(QLabel, "stageTitle")
+    hint = window.parameter_page.findChild(QLabel, "stageHint")
+    assert title is not None
+    assert hint is not None
+    app = QApplication.instance()
+    assert app is not None
+    assert f"font-size: {LAB_FONT_PX}px;" in app.styleSheet()
+    assert f"font-size: {LAB_TITLE_PX}px;" in app.styleSheet()
+    assert QFontInfo(hint.font()).pixelSize() >= 24
+    assert QFontInfo(title.font()).pixelSize() >= 32
+    legend = window.parameter_page._map_axes.get_legend()
+    assert legend is not None
+    assert legend.get_texts()[0].get_fontsize() == LAB_LEGEND_FONT
+    window.close()
 
 
 def test_window_icon_is_the_brusselator_pattern(qtbot) -> None:
@@ -90,7 +119,7 @@ def test_map_axes_stay_fixed_when_feeds_change(qtbot) -> None:
 def test_setup_controls_do_not_overlap(qtbot) -> None:
     window = LabWindow()
     qtbot.addWidget(window)
-    window.resize(1280, 840)
+    window.resize(*LAB_WINDOW_SIZE)
     window.show()
     qtbot.waitExposed(window)
     page = window.parameter_page
@@ -120,7 +149,7 @@ def test_setup_controls_do_not_overlap(qtbot) -> None:
 def test_parameters_map_is_taller_than_the_diagnosis_row(qtbot) -> None:
     window = LabWindow()
     qtbot.addWidget(window)
-    window.resize(1280, 840)
+    window.resize(*LAB_WINDOW_SIZE)
     window.show()
     qtbot.waitExposed(window)
     page = window.parameter_page
@@ -156,7 +185,7 @@ def test_parameters_map_is_taller_than_the_diagnosis_row(qtbot) -> None:
 def test_diagnosis_is_split_into_sections(qtbot) -> None:
     window = LabWindow()
     qtbot.addWidget(window)
-    window.resize(1280, 840)
+    window.resize(*LAB_WINDOW_SIZE)
     window.show()
     qtbot.waitExposed(window)
     titles = {box.title() for box in window.parameter_page.findChildren(QGroupBox)}

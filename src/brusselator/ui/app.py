@@ -10,6 +10,7 @@ from importlib.resources import files
 
 os.environ.setdefault("QT_API", "PySide6")
 
+import matplotlib
 import numpy as np
 from matplotlib import color_sequences
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
@@ -82,23 +83,27 @@ MAP_FILL_COLORS = (
 FIELD_INTERPOLATION = "bilinear"
 FIELD_CMAP = "viridis"
 LOGGER = logging.getLogger("brusselator.ui")
+LAB_FONT_PX = 26
+LAB_TITLE_PX = 36
+LAB_LEGEND_FONT = 16
+LAB_WINDOW_SIZE = (1680, 1360)
 
 LAB_STYLE = """
 QMainWindow, QWidget {
     background: #f4f4f4;
     color: #222222;
-    font-size: 13px;
+    font-size: 26px;
 }
 QLabel#stageTitle {
-    font-size: 18px;
+    font-size: 36px;
     font-weight: 600;
 }
 QLabel#stageHint, QLabel#muted {
     color: #5c5c5c;
 }
 QPushButton#stageChip {
-    padding: 4px 10px;
-    border-radius: 10px;
+    padding: 8px 20px;
+    border-radius: 16px;
     background: #e6e6e6;
     color: #444444;
     border: none;
@@ -112,32 +117,32 @@ QGroupBox {
     background: #ffffff;
     border: 1px solid #d0d0d0;
     border-radius: 8px;
-    margin-top: 12px;
-    padding: 10px 8px 8px 8px;
+    margin-top: 24px;
+    padding: 20px 16px 16px 16px;
     font-weight: 600;
 }
 QGroupBox::title {
     subcontrol-origin: margin;
-    left: 10px;
-    padding: 0 4px;
+    left: 16px;
+    padding: 0 8px;
 }
 QGroupBox#diagnosisCard {
-    margin-top: 8px;
-    padding: 6px 6px 4px 6px;
+    margin-top: 16px;
+    padding: 12px 12px 8px 12px;
 }
 QDoubleSpinBox, QSpinBox {
     background: #ffffff;
     border: 1px solid #c8c8c8;
     border-radius: 4px;
-    padding: 2px 6px;
-    min-height: 22px;
+    padding: 4px 12px;
+    min-height: 44px;
 }
 QPushButton {
     background: #ffffff;
     border: 1px solid #c8c8c8;
     border-radius: 6px;
-    padding: 6px 12px;
-    min-height: 24px;
+    padding: 12px 24px;
+    min-height: 48px;
 }
 QPushButton:hover {
     background: #eeeeee;
@@ -152,7 +157,7 @@ QPushButton#primaryButton:hover {
     background: #005a8c;
 }
 QCheckBox {
-    spacing: 8px;
+    spacing: 16px;
 }
 QSplitter::handle {
     background: #e0e0e0;
@@ -356,8 +361,8 @@ class ParameterPage(QWidget):
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(host)
-        scroll.setMinimumWidth(300)
-        scroll.setMaximumWidth(360)
+        scroll.setMinimumWidth(560)
+        scroll.setMaximumWidth(680)
         return scroll
 
     def _diagnosis_card(self, title: str, label: QLabel) -> QGroupBox:
@@ -391,10 +396,10 @@ class ParameterPage(QWidget):
         self.jacobian_label = QLabel()
         self.jacobian_label.setTextFormat(Qt.TextFormat.RichText)
         self.stability_label = QLabel()
-        diagnosis.addWidget(self._diagnosis_card("Reactions && formulas", self.reactions_label), 3)
+        diagnosis.addWidget(self._diagnosis_card("Reactions && formulas", self.reactions_label), 4)
         self.reactions_label.setWordWrap(False)
         diagnosis.addWidget(self._diagnosis_card("Steady state", self.steady_label), 2)
-        diagnosis.addWidget(self._diagnosis_card("Jacobian", self.jacobian_label), 2)
+        diagnosis.addWidget(self._diagnosis_card("Jacobian", self.jacobian_label), 3)
         diagnosis.addWidget(self._diagnosis_card("Stability", self.stability_label), 4)
         column.addLayout(diagnosis, 0)
         return host
@@ -464,14 +469,12 @@ class ParameterPage(QWidget):
             "</table>"
         )
         self.jacobian_label.setText(
-            "<table cellspacing='0' cellpadding='3'>"
-            f"<tr><td>a<sub>xx</sub> = {diagnosis.axx:.6g}</td>"
-            f"<td>a<sub>xy</sub> = {diagnosis.axy:.6g}</td></tr>"
-            f"<tr><td>a<sub>yx</sub> = {diagnosis.ayx:.6g}</td>"
-            f"<td>a<sub>yy</sub> = {diagnosis.ayy:.6g}</td></tr>"
-            "</table>"
-            f"<p style='margin:6px 0 0 0'>trace = {diagnosis.trace:.6g}"
-            f"&nbsp;&nbsp;det = {diagnosis.determinant:.6g}</p>"
+            f"a<sub>xx</sub> = {diagnosis.axx:.6g}<br>"
+            f"a<sub>xy</sub> = {diagnosis.axy:.6g}<br>"
+            f"a<sub>yx</sub> = {diagnosis.ayx:.6g}<br>"
+            f"a<sub>yy</sub> = {diagnosis.ayy:.6g}<br>"
+            f"trace = {diagnosis.trace:.6g}<br>"
+            f"det = {diagnosis.determinant:.6g}"
         )
         lines = [diagnosis.regime]
         if diagnosis.critical_b_temporal is not None:
@@ -545,7 +548,9 @@ class ParameterPage(QWidget):
                 Patch(facecolor=MAP_COLORS[key], edgecolor="none", label=label)
                 for key, label in MAP_LEGEND
             ]
-            axes.legend(handles=handles, loc="upper right", fontsize=8, framealpha=0.92)
+            axes.legend(
+                handles=handles, loc="upper right", fontsize=LAB_LEGEND_FONT, framealpha=0.92
+            )
         self._map_contour = axes.contourf(
             mesh_a,
             mesh_b,
@@ -592,6 +597,7 @@ class TrajectoryPage(QWidget):
             )
         )
         self.status = QLabel("Trajectory")
+        self.status.setWordWrap(True)
         self.canvas = MplCanvas(7.2, 5.2)
         self.canvas.mpl_connect("button_press_event", self._click)
         buttons = QHBoxLayout()
@@ -688,6 +694,7 @@ class MainPage(QWidget):
             )
         )
         self.status = QLabel("Grid")
+        self.status.setWordWrap(True)
         plots = QSplitter(Qt.Orientation.Vertical)
         self.canvas = MplCanvas(8.4, 5.6)
         self.canvas.mpl_connect("button_press_event", self._click)
@@ -717,6 +724,7 @@ class MainPage(QWidget):
             buttons.addWidget(button)
         self.info = QLabel("Click a cell to inspect it.")
         self.info.setObjectName("muted")
+        self.info.setWordWrap(True)
         layout.addWidget(self.status)
         layout.addWidget(plots, 1)
         layout.addLayout(buttons)
@@ -942,7 +950,7 @@ class MainPage(QWidget):
         (self._trace_y,) = self._axes_trace.plot([], [], color=COLOR_VERMILLION, label="Y")
         self._axes_trace.set_xlabel("t")
         self._axes_trace.set_ylabel("probe")
-        self._axes_trace.legend(loc="upper right", fontsize=8)
+        self._axes_trace.legend(loc="upper right", fontsize=LAB_LEGEND_FONT)
         self._axes_trace.set_title("Probe versus time")
 
     def _draw(self) -> None:
@@ -1017,6 +1025,7 @@ class MainPage(QWidget):
 class LabWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
+        apply_lab_appearance()
         self.setWindowTitle("Brusselator lab")
         self.setWindowIcon(lab_icon())
         root = QWidget()
@@ -1043,7 +1052,7 @@ class LabWindow(QMainWindow):
         self.stack.addWidget(self.main_page)
         layout.addWidget(self.stack, 1)
         self.setCentralWidget(root)
-        self.resize(1280, 840)
+        self.resize(*LAB_WINDOW_SIZE)
         self._parameters: Parameters | None = None
         self._set_stage("parameters")
 
@@ -1145,12 +1154,29 @@ def lab_icon() -> QIcon:
     return QIcon(str(files("brusselator.ui").joinpath("icon.png")))
 
 
+def apply_lab_appearance() -> None:
+    matplotlib.rcParams.update(
+        {
+            "font.size": 20,
+            "axes.titlesize": 22,
+            "axes.labelsize": 20,
+            "xtick.labelsize": 18,
+            "ytick.labelsize": 18,
+            "legend.fontsize": LAB_LEGEND_FONT,
+        }
+    )
+    app = QApplication.instance()
+    if app is None:
+        return
+    app.setStyle("Fusion")
+    app.setStyleSheet(LAB_STYLE)
+
+
 def run() -> int:
     configure_logging()
     LOGGER.info("starting Brusselator lab")
     app = QApplication.instance() or QApplication(sys.argv)
-    app.setStyle("Fusion")
-    app.setStyleSheet(LAB_STYLE)
+    apply_lab_appearance()
     icon = lab_icon()
     app.setWindowIcon(icon)
     window = LabWindow()
